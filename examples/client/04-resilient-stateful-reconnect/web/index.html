@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>04 — Stateful Reconnect &amp; Fault-Injection Workbench | dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">dXn.SignalR · Client Example 04</div>
+        <h1>Stateful Reconnect &amp; Fault-Injection Workbench</h1>
+      </div>
+      <div class="status-cluster">
+        <span id="conn-badge" class="badge badge-idle"><span class="dot"></span>Disconnected</span>
+        <span id="id-match-badge" class="badge badge-info">ID Continuity: —</span>
+      </div>
+    </header>
+
+    <section class="panel mode-bar">
+      <div class="field">
+        <label for="hub-mode">Hub Mode</label>
+        <select id="hub-mode">
+          <option value="resilient" selected>/resilient — Stateful Reconnect (zero-loss replay, same ConnectionId)</option>
+          <option value="standard">/standard — Standard Reconnect (fresh ConnectionId)</option>
+        </select>
+      </div>
+      <div class="btn-group">
+        <button id="connect-btn" class="btn btn-primary" type="button">Connect</button>
+        <button id="disconnect-btn" class="btn" type="button" disabled>Disconnect</button>
+      </div>
+      <div class="id-box">
+        <span class="muted small">Active ConnectionId</span>
+        <code id="conn-id" class="accent">—</code>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <div class="kpi">
+        <span class="muted small">Messages Sent</span>
+        <strong id="cnt-sent">0</strong>
+      </div>
+      <div class="kpi">
+        <span class="muted small">Server Events Received</span>
+        <strong id="cnt-recv">0</strong>
+      </div>
+      <div class="kpi">
+        <span class="muted small">TCP Drops Triggered</span>
+        <strong id="cnt-drops" class="warn-text">0</strong>
+      </div>
+      <div class="kpi">
+        <span class="muted small">Sequence Gaps</span>
+        <strong id="cnt-gaps" class="ok-text">0</strong>
+      </div>
+    </section>
+
+    <section class="panel fault-panel">
+      <h2>Interactive Fault Injection &amp; Replay Controls</h2>
+      <div class="fault-actions">
+        <button id="burst-drop-btn" class="btn btn-danger" type="button" disabled>
+          Schedule 5 Events + Force TCP Drop (Watch Replay!)
+        </button>
+        <button id="drop-only-btn" class="btn btn-warn" type="button" disabled>
+          Force TCP Drop Now (SimulateNetworkDrop)
+        </button>
+        <button id="ping-btn" class="btn btn-secondary" type="button" disabled>
+          Send Ping Sequence
+        </button>
+      </div>
+
+      <form id="msg-form" class="composer">
+        <input id="msg-input" type="text" placeholder="Send a numbered message through the stateful buffer..." value="hello across network sever" disabled />
+        <button id="send-msg-btn" class="btn btn-primary" type="submit" disabled>Send Message</button>
+      </form>
+    </section>
+
+    <main class="dual-grid">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Browser Connection Timeline &amp; Replay Log</h2>
+            <p class="muted small">Compare <code>/resilient</code> (same ConnectionId, zero lost events) vs <code>/standard</code> (new ConnectionId).</p>
+          </div>
+          <button id="clear-browser-log" class="btn btn-sm" type="button">Clear</button>
+        </div>
+        <div id="browser-log" class="log-box"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Live Rust <code>dxn-signalr-client</code> Resilience Feed</h2>
+            <p class="muted small">Shows the always-running Rust client executing live <code>pause()</code>/<code>resume()</code> &amp; drop-recovery cycles.</p>
+          </div>
+        </div>
+        <div id="rust-log" class="log-box"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

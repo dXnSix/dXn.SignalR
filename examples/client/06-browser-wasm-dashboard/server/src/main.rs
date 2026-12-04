@@ -115,11 +115,32 @@ impl DashboardHub {
         let reply = format!("Pong ({protocol}): {note}");
         let event = DashboardEvent {
             kind: "ping".to_string(),
-            message: format!("Client {} sent: {note}", ctx.connection_id()),
+            message: format!("Client {} sent ({protocol}): {note}", ctx.connection_id()),
         };
         let arg = EncodedArg::from_serialize(&event)?;
         clients.all().send_core("ReceiveEvent", &[arg]).await?;
         Ok(reply)
+    }
+
+    #[hub_method("BroadcastMessage")]
+    pub async fn broadcast_message(
+        &self,
+        ctx: &HubCallerContext,
+        clients: Arc<dyn HubCallerClients>,
+        sender: String,
+        text: String,
+    ) -> Result<(), ServerError> {
+        let protocol = ctx
+            .connection()
+            .protocol()
+            .map(|p| p.name().to_string())
+            .unwrap_or_else(|| "unknown".to_string());
+        let event = DashboardEvent {
+            kind: "broadcast".to_string(),
+            message: format!("<{sender} via {protocol}> {text}"),
+        };
+        let arg = EncodedArg::from_serialize(&event)?;
+        clients.all().send_core("ReceiveEvent", &[arg]).await
     }
 }
 
@@ -184,6 +205,10 @@ async fn serve_index(State(paths): State<StaticPaths>) -> Response {
 
 async fn serve_app_js(State(paths): State<StaticPaths>) -> Response {
     serve_file(paths.www_dir.join("app.js")).await
+}
+
+async fn serve_style_css(State(paths): State<StaticPaths>) -> Response {
+    serve_file(paths.www_dir.join("style.css")).await
 }
 
 async fn serve_pkg_file(
@@ -287,6 +312,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let static_router = Router::new()
         .route("/", get(serve_index))
         .route("/app.js", get(serve_app_js))
+        .route("/style.css", get(serve_style_css))
         .route("/pkg/{file}", get(serve_pkg_file))
         .with_state(static_paths);
 

@@ -1,6 +1,9 @@
-use std::sync::{
-    atomic::{AtomicU32, Ordering},
-    Arc,
+use std::{
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc,
+    },
+    time::Duration,
 };
 
 use dxn_signalr_client::{ErrorKind, SignalRClient, Transports};
@@ -10,6 +13,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 struct SecuritySnapshot {
     user: String,
+    role: String,
     token_generation: u32,
     client_app: String,
     correlation_id: String,
@@ -37,6 +41,7 @@ fn parse_https_endpoint(url: &str) -> Result<(String, Option<i32>), String> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let https_url = std::env::var("SIGNALR_HTTPS_URL").map_err(|_| {
         "SIGNALR_HTTPS_URL is not set. Run via `aspire run` to generate TLS certificates and wire endpoints."
     })?;
@@ -69,17 +74,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(port) = port {
             c.with_port(port);
         }
-        // Use bundled Mozilla roots (`tls-webpki-roots`) plus our ephemeral self-signed CA.
         c.use_webpki_roots();
         c.with_additional_root_certificates_pem(ca_pem_negotiated);
 
-        // Dynamic Bearer token provider called on negotiate and WebSocket upgrade.
         c.with_access_token_factory(move || {
             let next_gen = token_gen_factory.fetch_add(1, Ordering::SeqCst) + 1;
             async move { Ok::<_, String>(format!("dxn-secret-gen-{next_gen}")) }
         });
 
-        // Static application header + dynamic per-request header + invocation trace header.
         c.with_header("X-Client-App", "dxn-security-demo");
         c.with_request_hook(move |request| {
             let seq = request_seq_hook.fetch_add(1, Ordering::SeqCst) + 1;
@@ -120,7 +122,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
     log::info!("VerifyEcho response: {echoed}");
-    negotiated_client.stop().await;
 
     // =========================================================================
     // 2. Direct WebSocket Mode (`skip_negotiation`) + `authenticate_bearer`
@@ -179,6 +180,61 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    log::info!("05-auth-tls-and-headers completed cleanly.");
+    if once_mode {
+        negotiated_client.stop().await;
+        log::info!("05-auth-tls-and-headers (--once) completed cleanly.");
+        return Ok(());
+    }
+
+    log::info!(
+        "Rust HTTPS/WSS client stays live with periodic Bearer token rotation and WhoAmI/VerifyEcho calls (Ctrl+C to stop)..."
+    );
+
+    // Refresh initial status immediately on the negotiated client.
+    let _ = negotiated_client
+        .invoke::<SecuritySnapshot>("WhoAmI".to_string())
+        .await;
+
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut ticker = tokio::time::interval(Duration::from_secs(8));
+    ticker.tick().await;
+    let mut tick = 0_u32;
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("Shutdown signal received; stopping security client...");
+                break;
+            }
+            _ = ticker.tick() => {
+                tick += 1;
+                if tick.is_multiple_of(2) {
+                    // Rotate Bearer token by restarting the connection so `with_access_token_factory` issues a new generation.
+                    negotiated_client.stop().await;
+                    if let Err(err) = negotiated_client.start().await {
+                        log::warn!("Token rotation reconnect failed: {err}");
+                        continue;
+                    }
+                }
+                match negotiated_client.invoke::<SecuritySnapshot>("WhoAmI".to_string()).await {
+                    Ok(snap) => {
+                        log::info!(
+                            "[Live HTTPS/WSS] user={} role={} token_gen={} app={} corr={}",
+                            snap.user,
+                            snap.role,
+                            snap.token_generation,
+                            snap.client_app,
+                            snap.correlation_id
+                        );
+                    }
+                    Err(err) => log::warn!("WhoAmI failed: {err}"),
+                }
+            }
+        }
+    }
+
+    negotiated_client.stop().await;
+    log::info!("05-auth-tls-and-headers stopped cleanly.");
     Ok(())
 }

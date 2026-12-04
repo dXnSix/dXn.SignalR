@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>01 — Live Multi-User SignalR Chat Room | dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">dXn.SignalR · Client Example 01</div>
+        <h1>Live Multi-User Chat Room</h1>
+      </div>
+      <div class="status-cluster">
+        <span id="conn-badge" class="badge badge-idle"><span class="dot"></span>Disconnected</span>
+        <span id="conn-id" class="mono-pill">conn: —</span>
+      </div>
+    </header>
+
+    <section class="panel controls-bar">
+      <div class="field">
+        <label for="username-input">Display Name</label>
+        <input id="username-input" type="text" value="browser-user" placeholder="Your name" />
+      </div>
+      <div class="field">
+        <label for="room-input">Room</label>
+        <input id="room-input" type="text" value="lobby" placeholder="lobby" />
+      </div>
+      <div class="btn-group">
+        <button id="connect-btn" class="btn btn-primary" type="button">Connect &amp; Join</button>
+        <button id="disconnect-btn" class="btn btn-ghost" type="button" disabled>Leave &amp; Disconnect</button>
+      </div>
+      <div class="toggle-wrap">
+        <label class="switch">
+          <input id="sub-toggle" type="checkbox" checked />
+          <span class="slider"></span>
+        </label>
+        <div>
+          <div class="toggle-title">ReceiveMessage Subscription</div>
+          <div id="sub-state" class="muted small">Registered (live updates ON)</div>
+        </div>
+      </div>
+    </section>
+
+    <main class="grid-main">
+      <section class="panel chat-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Room Feed <span id="active-room-label" class="accent">#lobby</span></h2>
+            <p class="muted small">Messages sync live with the always-running Rust <code>rust-bot</code> companion client. Try <code>/stats</code>, <code>/ping</code>, or <code>/whoami</code>.</p>
+          </div>
+          <button id="history-btn" class="btn btn-sm" type="button" disabled>Refresh History</button>
+        </div>
+
+        <div id="chat-feed" class="chat-feed"></div>
+
+        <div id="hub-error-banner" class="alert-error hidden">
+          <div class="alert-title">Structured HubException Caught</div>
+          <div id="hub-error-text" class="mono small"></div>
+        </div>
+
+        <form id="chat-form" class="composer">
+          <input id="msg-input" type="text" placeholder="Type a message to chat with rust-bot..." autocomplete="off" disabled />
+          <button id="send-btn" class="btn btn-primary" type="submit" disabled>Send (fire &amp; forget)</button>
+          <button id="invoke-btn" class="btn btn-secondary" type="button" disabled>Invoke (RPC)</button>
+        </form>
+
+        <div class="quick-actions">
+          <button id="whoami-btn" class="btn btn-sm" type="button" disabled>Invoke WhoAmI</button>
+          <button id="stats-btn" class="btn btn-sm" type="button" disabled>Invoke RoomStats</button>
+          <button id="hub-exc-btn" class="btn btn-danger btn-sm" type="button" disabled>Trigger HubException ("forbidden")</button>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="panel">
+          <h3>Room Telemetry</h3>
+          <div class="kpi-row">
+            <div class="kpi">
+              <span class="muted small">Messages</span>
+              <strong id="stat-messages">0</strong>
+            </div>
+            <div class="kpi">
+              <span class="muted small">Connections</span>
+              <strong id="stat-conns">0</strong>
+            </div>
+          </div>
+          <div class="subhead">Active Members</div>
+          <div id="members-list" class="chips">
+            <span class="chip muted">Not joined</span>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h3>RPC &amp; Protocol Inspector</h3>
+          <pre id="rpc-output" class="code-box">Connect and click WhoAmI, RoomStats, or Trigger HubException to inspect structured hub responses.</pre>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

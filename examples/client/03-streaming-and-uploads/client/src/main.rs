@@ -72,6 +72,7 @@ fn parse_endpoint(url: &str) -> Result<(bool, String, Option<i32>), String> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let base_url = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL is not set. Run via `aspire run` or pass SIGNALR_URL=http://127.0.0.1:<port>."
     })?;
@@ -115,7 +116,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     drop(ticks);
     assert_eq!(received_ticks, 5);
 
-    // Give the server a short window to observe CancelInvocation, then confirm.
     tokio::time::sleep(Duration::from_millis(200)).await;
     let canceled_count: u32 = client.invoke("CanceledStreamCount".to_string()).await?;
     log::info!("Server recorded {canceled_count} canceled stream(s).");
@@ -134,11 +134,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sequence: (idx + 1) as u32,
                 temperature_c: temp,
             };
-            log::info!(
-                "[Upload ->] seq={} temperature={:.1} C",
-                reading.sequence,
-                reading.temperature_c
-            );
             if upload_tx.send(reading).await.is_err() {
                 break;
             }
@@ -148,7 +143,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let summary: UploadSummary = client
         .invoke_with_args("UploadReadings".to_string(), |args| {
-            args.argument("lab-sensor-01").stream(upload_rx);
+            args.argument("rust-lab-sensor").stream(upload_rx);
         })
         .await?;
     producer.await?;
@@ -178,13 +173,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         order_id: order.order_id.clone(),
                         approved,
                         reason: if approved {
-                            "Within client risk limits".to_string()
+                            "Auto-approved by Rust client (qty <= 100 & price <= $200)".to_string()
                         } else {
-                            "Exceeds client risk limits".to_string()
+                            "Rejected by Rust client risk limit (qty > 100 or price > $200)"
+                                .to_string()
                         },
                     };
                     log::info!(
-                        "[ClientResult <- ApproveOrder] order={} -> approved={} ({})",
+                        "[Rust ClientResult <- ApproveOrder] order={} -> approved={} ({})",
                         decision.order_id,
                         decision.approved,
                         decision.reason
@@ -224,8 +220,71 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     assert!(!rejected_order.approved);
 
+    if once_mode {
+        on_approve.unregister();
+        client.stop().await;
+        log::info!("03-streaming-and-uploads (--once) completed cleanly.");
+        return Ok(());
+    }
+
+    // Register as the live Rust ApproveOrder worker so the browser console can route ClientResult requests to us!
+    client
+        .invoke::<()>("RegisterRiskWorker".to_string())
+        .await?;
+    log::info!(
+        "Rust streaming client is now live (conn={:?}), serving ApproveOrder ClientResult callbacks and running periodic uploads (Ctrl+C to stop)...",
+        client.connection_id()
+    );
+
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut periodic = tokio::time::interval(Duration::from_secs(15));
+    periodic.tick().await;
+    let mut cycle = 0_u32;
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("Shutdown signal received; stopping streaming client...");
+                break;
+            }
+            _ = periodic.tick() => {
+                cycle += 1;
+                let (mut tx, rx) = mpsc::channel::<SensorReading>(4);
+                let base_temp = 20.5 + f64::from(cycle % 6);
+                let prod = tokio::spawn(async move {
+                    for i in 1..=4_u32 {
+                        let _ = tx
+                            .send(SensorReading {
+                                sequence: i,
+                                temperature_c: base_temp + f64::from(i) * 0.4,
+                            })
+                            .await;
+                        tokio::time::sleep(Duration::from_millis(60)).await;
+                    }
+                });
+                let sensor_name = format!("rust-periodic-{cycle:02}");
+                match client
+                    .invoke_with_args::<UploadSummary, _>("UploadReadings".to_string(), |args| {
+                        args.argument(&sensor_name).stream(rx);
+                    })
+                    .await
+                {
+                    Ok(sum) => log::info!(
+                        "[Periodic Upload] '{}' -> {} readings (avg {:.2} C)",
+                        sum.sensor_id,
+                        sum.count,
+                        sum.average_c
+                    ),
+                    Err(err) => log::warn!("Periodic upload failed: {err}"),
+                }
+                let _ = prod.await;
+            }
+        }
+    }
+
     on_approve.unregister();
     client.stop().await;
-    log::info!("03-streaming-and-uploads completed cleanly.");
+    log::info!("03-streaming-and-uploads stopped cleanly.");
     Ok(())
 }

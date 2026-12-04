@@ -66,6 +66,21 @@ fn set_text(element_id: &str, text: &str) {
     }
 }
 
+fn set_attr(element_id: &str, name: &str, value: &str) {
+    if let Some(window) = web_sys::window() {
+        if let Some(document) = window.document() {
+            if let Some(el) = document.get_element_by_id(element_id) {
+                let _ = el.set_attribute(name, value);
+            }
+        }
+    }
+}
+
+fn set_status_badge(label: &str, badge_class: &str) {
+    set_text("connection-status", label);
+    set_attr("connection-status", "class", badge_class);
+}
+
 fn prepend_feed_item(text: &str) {
     let Some(window) = web_sys::window() else {
         return;
@@ -87,7 +102,7 @@ fn prepend_feed_item(text: &str) {
         let _ = feed.append_child(&li);
     }
 
-    while feed.child_element_count() > 20 {
+    while feed.child_element_count() > 30 {
         if let Some(last) = feed.last_child() {
             let _ = feed.remove_child(&last);
         } else {
@@ -104,13 +119,19 @@ fn render_metric(metric: &DashboardMetric) {
         &format!("{:.1} ms", metric.p95_latency_ms),
     );
     set_text("metric-seq", &format!("#{}", metric.sequence));
+
+    let cpu_pct = metric.cpu_percent.clamp(0.0, 100.0);
+    set_attr("bar-cpu", "style", &format!("width: {cpu_pct:.1}%"));
+    let rps_pct = ((f64::from(metric.requests_per_sec) / 2000.0) * 100.0).clamp(5.0, 100.0);
+    set_attr("bar-rps", "style", &format!("width: {rps_pct:.1}%"));
+    let lat_pct = ((metric.p95_latency_ms / 20.0) * 100.0).clamp(5.0, 100.0);
+    set_attr("bar-latency", "style", &format!("width: {lat_pct:.1}%"));
 }
 
 /// Connects the browser WASM `dxn-signalr-client` to `/dashboard` using either `"json"` or
 /// `"messagepack"`, registers live DOM-updating callbacks, and returns the negotiated connection ID.
 #[wasm_bindgen]
 pub async fn connect_dashboard(base_url: String, protocol: String) -> Result<String, JsValue> {
-    // Gracefully stop any existing connection first.
     let previous = CLIENT.with(|slot| slot.borrow_mut().take());
     if let Some(prev) = previous {
         prev.stop().await;
@@ -127,7 +148,7 @@ pub async fn connect_dashboard(base_url: String, protocol: String) -> Result<Str
         }
     };
 
-    set_text("connection-status", "Connecting...");
+    set_status_badge("Connecting via Rust WASM...", "badge badge-warn");
 
     let mut client = SignalRClient::new(&host, "dashboard", |c| {
         if secure {
@@ -155,11 +176,11 @@ pub async fn connect_dashboard(base_url: String, protocol: String) -> Result<Str
 
     let _on_closed = client.on_closed(|error| match error {
         Some(err) => {
-            set_text("connection-status", "Closed (error)");
+            set_status_badge("Closed (error)", "badge badge-danger");
             prepend_feed_item(&format!("[closed] {err}"));
         }
         None => {
-            set_text("connection-status", "Disconnected");
+            set_status_badge("Disconnected", "badge badge-idle");
         }
     });
 
@@ -171,12 +192,20 @@ pub async fn connect_dashboard(base_url: String, protocol: String) -> Result<Str
     let conn_id = client
         .connection_id()
         .unwrap_or_else(|| "direct-websocket".to_string());
-    set_text(
-        "connection-status",
+    set_status_badge(
         &format!("Connected ({protocol}) — {conn_id}"),
+        "badge badge-ok",
+    );
+    set_text(
+        "active-protocol",
+        if use_messagepack {
+            "Wire: MessagePack (Binary)"
+        } else {
+            "Wire: JSON (Text)"
+        },
     );
     prepend_feed_item(&format!(
-        "[connected] protocol={protocol} connectionId={conn_id}"
+        "[connected] Rust WASM dxn-signalr-client connected (protocol={protocol}, id={conn_id})"
     ));
 
     if let Ok(snapshot) = client
@@ -188,6 +217,26 @@ pub async fn connect_dashboard(base_url: String, protocol: String) -> Result<Str
 
     CLIENT.with(|slot| *slot.borrow_mut() = Some(client));
     Ok(conn_id)
+}
+
+/// Invokes `GetSnapshot` over the active WASM SignalR connection and updates the metric cards.
+#[wasm_bindgen]
+pub async fn fetch_snapshot() -> Result<u64, JsValue> {
+    let mut client = CLIENT
+        .with(|slot| slot.borrow().clone())
+        .ok_or_else(|| JsValue::from_str("Not connected to SignalR hub"))?;
+
+    let snapshot: DashboardMetric = client
+        .invoke("GetSnapshot".to_string())
+        .await
+        .map_err(|e| JsValue::from_str(&format!("GetSnapshot failed: {e}")))?;
+
+    render_metric(&snapshot);
+    prepend_feed_item(&format!(
+        "[snapshot] tick #{} cpu={:.1}% rps={} p95={:.1}ms",
+        snapshot.sequence, snapshot.cpu_percent, snapshot.requests_per_sec, snapshot.p95_latency_ms
+    ));
+    Ok(snapshot.sequence)
 }
 
 /// Sends a typed RPC `Ping` invocation over the live browser WebSocket and returns the reply.
@@ -208,6 +257,23 @@ pub async fn send_ping(note: String) -> Result<String, JsValue> {
     Ok(reply)
 }
 
+/// Broadcasts a message to every connected browser tab via `BroadcastMessage`.
+#[wasm_bindgen]
+pub async fn send_broadcast(sender: String, text: String) -> Result<(), JsValue> {
+    let mut client = CLIENT
+        .with(|slot| slot.borrow().clone())
+        .ok_or_else(|| JsValue::from_str("Not connected to SignalR hub"))?;
+
+    client
+        .send_with_args("BroadcastMessage".to_string(), |args| {
+            args.argument(&sender).argument(&text);
+        })
+        .await
+        .map_err(|e| JsValue::from_str(&format!("BroadcastMessage failed: {e}")))?;
+
+    Ok(())
+}
+
 /// Gracefully closes the active browser SignalR connection.
 #[wasm_bindgen]
 pub async fn disconnect_dashboard() -> Result<(), JsValue> {
@@ -215,7 +281,7 @@ pub async fn disconnect_dashboard() -> Result<(), JsValue> {
     if let Some(client) = active {
         client.stop().await;
     }
-    set_text("connection-status", "Disconnected");
+    set_status_badge("Disconnected", "badge badge-idle");
     prepend_feed_item("[disconnected] closed cleanly by user");
     Ok(())
 }
