@@ -154,6 +154,57 @@ public static class ScenarioCatalog
   /// <summary>The Server-Sent Events transport (JSON only).</summary>
   public const string ServerSentEvents = "server-sent-events";
 
+  /// <summary>The default ASP.NET Core SignalR server (<c>dXn.SignalR.TestService</c>).</summary>
+  public const string DotnetServer = "dotnet";
+
+  /// <summary>The standalone Rust Tokio SignalR server (<c>tests/rust-test-server</c>).</summary>
+  public const string RustServer = "rust";
+
+  /// <summary>The Cloudflare Workers &amp; Durable Objects server (<c>tests/cloudflare-fixture</c>).</summary>
+  public const string CloudflareServer = "cloudflare";
+
+  /// <summary>Every selectable E2E server, in run order.</summary>
+  public static readonly IReadOnlyList<string> Servers = [DotnetServer, RustServer, CloudflareServer];
+
+  /// <summary>Scenarios tied to Kestrel, TestProxy, or TestService-only chaos infrastructure (not run on non-dotnet servers).</summary>
+  static readonly HashSet<string> _dotnetOnlyScenarios =
+  [
+    "http2",
+    "http3",
+    "windows-auth",
+    "client-certificate",
+    "cookies",
+    "proxy",
+    "proxy-socks",
+    "proxy-https",
+    "proxy-pac",
+    "os-proxy",
+    "msgpack-fidelity",
+    "soak-chaos",
+    "stateful-resume-stress",
+    "suspend-resume"
+  ];
+
+  /// <summary>Scenarios supported on the frozen Cloudflare Durable Objects fixture (WebSockets only).</summary>
+  static readonly HashSet<string> _cloudflareScenarios =
+  [
+    "connected-callback",
+    "client-to-server-stream"
+  ];
+
+  /// <summary>Whether <paramref name="scenario"/> runs against <paramref name="server"/> over <paramref name="transport"/>.</summary>
+  /// <param name="scenario">The scenario.</param>
+  /// <param name="server">The server selector.</param>
+  /// <param name="transport">The transport selector.</param>
+  /// <returns>Whether the combination is supported.</returns>
+  public static bool SupportsServer(Scenario scenario, string server, string transport) => server switch
+  {
+    DotnetServer => true,
+    RustServer => !_dotnetOnlyScenarios.Contains(scenario.Name),
+    CloudflareServer => transport == WebSockets && _cloudflareScenarios.Contains(scenario.Name),
+    _ => throw new ArgumentException($"Unknown E2E server '{server}'.", nameof(server))
+  };
+
   /// <summary>Every transport, in run order.</summary>
   public static readonly IReadOnlyList<string> Transports = [WebSockets, LongPolling, ServerSentEvents];
 

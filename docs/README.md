@@ -1,9 +1,11 @@
 # dXn.SignalR documentation
 
-This is the technical documentation for `dxn-signalr` (imported as `dxn_signalr_client`), a SignalR
-client for Rust. The [repository README](../README.md) gives a short overview. These chapters
-explain the complete API surface, the connection and reconnection semantics, the platform
-requirements, and the ASP.NET Core server setup that goes with them.
+This is the technical documentation for `dXn.SignalR`, a 6-crate Rust workspace for ASP.NET Core
+SignalR (`dxn-signalr-protocol`, `dxn-signalr-client`, `dxn-signalr-macros`, `dxn-signalr-server`,
+`dxn-signalr-server-tokio`, and `dxn-signalr-cloudflare`). The [repository README](../README.md)
+gives a short overview. These chapters explain the client API surface, connection and reconnection
+semantics, platform requirements, ASP.NET Core and Rust Tokio server hosting, and Cloudflare
+Durable Objects deployment.
 
 ## Chapters
 
@@ -43,10 +45,17 @@ requirements, and the ASP.NET Core server setup that goes with them.
 
 13. [Architecture](13-architecture.md): the module map, the connection pipeline, action storage,
     and the lifecycle state machine.
-14. [Testing and CI](14-testing.md): the Aspire test graph, end-to-end cells, static contract
-    categories, and the CI checks.
-15. [Releasing](releasing.md): release tags, release-plz and the release pull request, the 1.x
-    policy, the release token, and the by-hand fallback.
+14. [Testing and CI](14-testing.md): the Aspire test graph, multi-server bidirectional interop,
+    end-to-end cells, static contract categories, and the CI checks.
+15. [Releasing](releasing.md): lockstep workspace release tags, release-plz and the release pull
+    request, the 1.x policy, the release token, and the by-hand fallback.
+
+### Part V: Hosting hubs in Rust
+
+16. [SignalR server (Rust Tokio)](16-server.md): `#[hub]` and `#[hub_client]` macros, macro-free
+    `HubBuilder`, Axum/Hyper integration, transports, stateful reconnect, and `HubContext`.
+17. [Cloudflare Workers and Durable Objects](17-cloudflare-durable-objects.md): WebSocket
+    Hibernation, SQLite groups and alarms, zero-wake ping handling, and multi-shard fan-out.
 
 ## Conventions
 

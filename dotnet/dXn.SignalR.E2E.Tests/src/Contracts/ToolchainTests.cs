@@ -64,6 +64,23 @@ public sealed partial class ToolchainTests(AspireEnvironment environment)
     Assert.Equal($"wasm-bindgen {version}", result.StandardOutput.Trim());
   }
 
+  [Fact]
+  [Trait("Category", "Toolchain")]
+  public void ResolvesWorkerBuildToolchainUnderArtifactsTemp()
+  {
+    string version = WorkerBuildToolchain.ResolveVersion(environment.RepositoryRoot);
+    Assert.False(string.IsNullOrWhiteSpace(version));
+    string root = WorkerBuildToolchain.ToolRoot(environment.RepositoryRoot, version);
+    string executable = WorkerBuildToolchain.ExecutablePath(root);
+    Assert.StartsWith(
+      Path.Combine(environment.RepositoryRoot, "artifacts-temp", "tools", "worker-build"),
+      executable,
+      StringComparison.Ordinal);
+    Assert.Equal(
+      ["install", "worker-build", "--version", version, "--locked", "--root", root],
+      WorkerBuildToolchain.InstallArguments(version, root));
+  }
+
   [GeneratedRegex("""wasm-bindgen\s*=\s*"=(?<version>\d+\.\d+\.\d+)"(?m)""")]
   private static partial Regex WasmBindgenPin();
 }

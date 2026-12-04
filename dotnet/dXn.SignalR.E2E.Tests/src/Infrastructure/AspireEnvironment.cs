@@ -20,6 +20,12 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
   /// <summary>The SignalR test service resource.</summary>
   public const string ServiceResource = "signalr-test-service";
 
+  /// <summary>The Rust Tokio SignalR test service resource.</summary>
+  public const string RustServiceResource = "rust-signalr-test-service";
+
+  /// <summary>The Cloudflare Workers &amp; Durable Objects test service resource.</summary>
+  public const string CloudflareServiceResource = "cf-signalr-test-service";
+
   /// <summary>The browser fixture static host resource.</summary>
   public const string FixtureHostResource = "fixture-host";
 
@@ -37,12 +43,22 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
   public static readonly IReadOnlyList<string> ThreadedFixtureBuildResources =
     ["wasm-fixture-threads-build", "wasm-fixture-threads-bindgen"];
 
+  /// <summary>The completion-gated resources that produce the Rust Tokio test server binary.</summary>
+  public static readonly IReadOnlyList<string> RustServerBuildResources =
+    ["rust-signalr-build"];
+
+  /// <summary>The completion-gated resources that produce the Cloudflare Workers fixture.</summary>
+  public static readonly IReadOnlyList<string> CloudflareServerBuildResources =
+    ["worker-build-cli", "cf-fixture-build"];
+
   static readonly TimeSpan _startupTimeout = TimeSpan.FromMinutes(20);
 
   readonly SemaphoreSlim _gate = new(1, 1);
   DistributedApplication? _app;
   bool _fixtureEnabled;
   bool _threadsEnabled;
+  bool _rustServerEnabled;
+  bool _cloudflareServerEnabled;
   Exception? _startupFailure;
   bool _startupFailureWithFixture;
   IReadOnlyDictionary<string, string> _startupLogs = new Dictionary<string, string>();
@@ -57,8 +73,63 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
   /// <summary>Gets whether the running AppHost includes the browser fixture.</summary>
   public bool FixtureEnabled => _app is not null && _fixtureEnabled;
 
+  /// <summary>Gets whether the running AppHost includes the Rust Tokio test server.</summary>
+  public bool RustServerEnabled => _app is not null && _rustServerEnabled;
+
+  /// <summary>Gets whether the running AppHost includes the Cloudflare Workers test server.</summary>
+  public bool CloudflareServerEnabled => _app is not null && _cloudflareServerEnabled;
+
   /// <summary>Gets the SignalR test service's HTTP endpoint.</summary>
   public Uri ServiceUrl => App.GetEndpoint(ServiceResource, "http");
+
+  /// <summary>Gets the Rust Tokio test service's HTTP endpoint.</summary>
+  public Uri RustServiceUrl =>
+    RustServerEnabled
+      ? App.GetEndpoint(RustServiceResource, "http")
+      : throw new InvalidOperationException("The AppHost was started without the Rust test server.");
+
+  /// <summary>Gets the Rust Tokio test service's HTTPS endpoint.</summary>
+  public Uri RustTlsServiceUrl =>
+    RustServerEnabled
+      ? App.GetEndpoint(RustServiceResource, "https")
+      : throw new InvalidOperationException("The AppHost was started without the Rust test server.");
+
+  /// <summary>Gets the Cloudflare Workers test service's HTTP endpoint.</summary>
+  public Uri CloudflareServiceUrl =>
+    CloudflareServerEnabled
+      ? App.GetEndpoint(CloudflareServiceResource, "http")
+      : throw new InvalidOperationException("The AppHost was started without the Cloudflare test server.");
+
+  /// <summary>Resolves the HTTP service endpoint for a server selector (<c>dotnet</c>, <c>rust</c>, or <c>cloudflare</c>).</summary>
+  /// <param name="server">The server name.</param>
+  /// <returns>The service HTTP endpoint.</returns>
+  public Uri ServiceUrlFor(string server) => server switch
+  {
+    "dotnet" => ServiceUrl,
+    "rust" => RustServiceUrl,
+    "cloudflare" => CloudflareServiceUrl,
+    _ => throw new ArgumentException($"Unknown E2E server '{server}'.", nameof(server))
+  };
+
+  /// <summary>Resolves the HTTPS service endpoint for a server selector.</summary>
+  /// <param name="server">The server name.</param>
+  /// <returns>The service HTTPS endpoint (or HTTP for local wrangler dev).</returns>
+  public Uri TlsServiceUrlFor(string server) => server switch
+  {
+    "dotnet" => TlsServiceUrl,
+    "rust" => RustTlsServiceUrl,
+    "cloudflare" => CloudflareServiceUrl,
+    _ => throw new ArgumentException($"Unknown E2E server '{server}'.", nameof(server))
+  };
+
+  /// <summary>Resolves the untrusted TLS listener endpoint for a server selector.</summary>
+  /// <param name="server">The server name.</param>
+  /// <returns>The untrusted TLS URL.</returns>
+  public Uri UntrustedTlsUrlFor(string server) => server switch
+  {
+    "rust" => _rustUntrustedTlsUrl ?? UntrustedTlsUrl,
+    _ => UntrustedTlsUrl
+  };
 
   /// <summary>Gets the test proxy's endpoint.</summary>
   public Uri ProxyUrl => App.GetEndpoint(ProxyResource, "http");
@@ -99,6 +170,7 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
     _untrustedTlsUrl ?? throw new InvalidOperationException("The AppHost has not reported its untrusted TLS listener.");
 
   Uri? _untrustedTlsUrl;
+  Uri? _rustUntrustedTlsUrl;
 
   /// <summary>Gets the PEM of the client certificate the test CA issued (the <c>/test-mtls</c> hub).</summary>
   public string ClientCertificatePem => File.ReadAllText(new TestCertificateFiles(TlsDirectory).ClientCertificate);
@@ -124,13 +196,17 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
       ? App.GetEndpoint(FixtureHostResource, "http")
       : throw new InvalidOperationException("The AppHost was started without the browser fixture.");
 
-  /// <summary>Starts the AppHost if needed, with the browser fixture when <paramref name="requireFixture"/> is set.</summary>
+  /// <summary>Starts the AppHost if needed, enabling any requested fixture and server resources.</summary>
   /// <param name="requireFixture">Whether the browser fixture resources must run.</param>
-  /// <param name="cancellationToken">Cancels startup.</param>
   /// <param name="requireThreads">Whether the threaded fixture and the isolated endpoint must run.</param>
+  /// <param name="requireRustServer">Whether the Rust Tokio SignalR test server must run.</param>
+  /// <param name="requireCloudflareServer">Whether the Cloudflare Workers test server must run.</param>
+  /// <param name="cancellationToken">Cancels startup.</param>
   public async Task EnsureStartedAsync(
     bool requireFixture,
     bool requireThreads = false,
+    bool requireRustServer = false,
+    bool requireCloudflareServer = false,
     CancellationToken cancellationToken = default)
   {
     await _gate.WaitAsync(cancellationToken);
@@ -144,7 +220,11 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
     try
     {
       requireFixture |= requireThreads;
-      if(_app is not null && (_fixtureEnabled || !requireFixture) && (_threadsEnabled || !requireThreads))
+      if(_app is not null
+         && (_fixtureEnabled || !requireFixture)
+         && (_threadsEnabled || !requireThreads)
+         && (_rustServerEnabled || !requireRustServer)
+         && (_cloudflareServerEnabled || !requireCloudflareServer))
       {
         return;
       }
@@ -154,17 +234,47 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
       startup.CancelAfter(_startupTimeout);
       IDistributedApplicationTestingBuilder builder = await DistributedApplicationTestingBuilder
                                                         .CreateAsync<Projects.dXn_SignalR_AppHost>(
-                                                          [$"--Fixture:Enabled={requireFixture}", $"--Fixture:Threads={requireThreads}", $"--Tls:Directory={TlsDirectory}", $"--Parameters:test-proxy-password={ProxyPassword}"],
+                                                          [
+                                                            $"--Fixture:Enabled={requireFixture}",
+                                                            $"--Fixture:Threads={requireThreads}",
+                                                            $"--Servers:Rust={requireRustServer}",
+                                                            $"--Servers:Cloudflare={requireCloudflareServer}",
+                                                            $"--Tls:Directory={TlsDirectory}",
+                                                            $"--Parameters:test-proxy-password={ProxyPassword}"
+                                                          ],
                                                           startup.Token);
       builder.Configuration["DcpPublisher:WaitForResourceCleanup"] = "false";
       DistributedApplication app = await builder.BuildAsync(startup.Token);
       _app = app;
       _fixtureEnabled = requireFixture;
       _threadsEnabled = requireThreads;
+      _rustServerEnabled = requireRustServer;
+      _cloudflareServerEnabled = requireCloudflareServer;
       await app.StartAsync(startup.Token);
       await WaitForHealthyAsync(ServiceResource, startup.Token);
       await WaitForHealthyAsync(ProxyResource, startup.Token);
-      _untrustedTlsUrl = await UntrustedTlsListenerAsync(startup.Token);
+      _untrustedTlsUrl = await UntrustedTlsListenerAsync(ServiceUrl, startup.Token);
+      if(requireRustServer)
+      {
+        foreach(string resource in RustServerBuildResources)
+        {
+          await WaitForSuccessfulCompletionAsync(resource, startup.Token);
+        }
+
+        await WaitForHealthyAsync(RustServiceResource, startup.Token);
+        _rustUntrustedTlsUrl = await TryUntrustedTlsListenerAsync(RustServiceUrl, startup.Token);
+      }
+
+      if(requireCloudflareServer)
+      {
+        foreach(string resource in CloudflareServerBuildResources)
+        {
+          await WaitForSuccessfulCompletionAsync(resource, startup.Token);
+        }
+
+        await WaitForHealthyAsync(CloudflareServiceResource, startup.Token);
+      }
+
       if(requireFixture)
       {
         foreach(string resource in requireThreads ? [.. FixtureBuildResources, .. ThreadedFixtureBuildResources] : FixtureBuildResources)
@@ -189,25 +299,39 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
     }
   }
 
-  /// <summary>Asks the test service where its untrusted TLS listener listens.</summary>
+  /// <summary>Asks a test service where its untrusted TLS listener listens.</summary>
+  /// <param name="serviceUrl">The service HTTP endpoint.</param>
   /// <param name="cancellationToken">Cancels the request.</param>
   /// <returns>The listener's URL.</returns>
-  async Task<Uri> UntrustedTlsListenerAsync(CancellationToken cancellationToken)
+  static async Task<Uri> UntrustedTlsListenerAsync(Uri serviceUrl, CancellationToken cancellationToken)
   {
     using HttpClient client = new() { Timeout = TimeSpan.FromSeconds(30) };
     using System.Text.Json.JsonDocument listener = System.Text.Json.JsonDocument.Parse(
-      await client.GetStringAsync(new Uri(ServiceUrl, "/e2e/untrusted-tls"), cancellationToken));
+      await client.GetStringAsync(new Uri(serviceUrl, "/e2e/untrusted-tls"), cancellationToken));
     int port = listener.RootElement.GetProperty("port").GetInt32();
     return port > 0
       ? new Uri($"https://127.0.0.1:{port}")
       : throw new InvalidOperationException("The test service has no untrusted TLS listener.");
   }
 
-  /// <summary>Clears the test service's probes and controls before a cell.</summary>
-  public async Task ResetServiceAsync()
+  static async Task<Uri?> TryUntrustedTlsListenerAsync(Uri serviceUrl, CancellationToken cancellationToken)
+  {
+    try
+    {
+      return await UntrustedTlsListenerAsync(serviceUrl, cancellationToken);
+    }
+    catch(Exception)
+    {
+      return null;
+    }
+  }
+
+  /// <summary>Clears the selected test service's probes and controls before a cell.</summary>
+  /// <param name="server">The server name (<c>dotnet</c>, <c>rust</c>, or <c>cloudflare</c>).</param>
+  public async Task ResetServiceAsync(string server = "dotnet")
   {
     using HttpClient client = new() { Timeout = TimeSpan.FromSeconds(30) };
-    using HttpResponseMessage response = await client.PostAsync(new Uri(ServiceUrl, "/e2e/reset"), content: null);
+    using HttpResponseMessage response = await client.PostAsync(new Uri(ServiceUrlFor(server), "/e2e/reset"), content: null);
     response.EnsureSuccessStatusCode();
   }
 
@@ -305,6 +429,18 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
     }
 
     List<string> resources = [ServiceResource];
+    if(_rustServerEnabled)
+    {
+      resources.AddRange(RustServerBuildResources);
+      resources.Add(RustServiceResource);
+    }
+
+    if(_cloudflareServerEnabled)
+    {
+      resources.AddRange(CloudflareServerBuildResources);
+      resources.Add(CloudflareServiceResource);
+    }
+
     if(_fixtureEnabled)
     {
       resources.AddRange(FixtureBuildResources);
@@ -370,6 +506,9 @@ public sealed class AspireEnvironment : IAsyncLifetime, IDisposable
     _app = null;
     _fixtureEnabled = false;
     _threadsEnabled = false;
+    _rustServerEnabled = false;
+    _cloudflareServerEnabled = false;
+    _rustUntrustedTlsUrl = null;
     if(app is null)
     {
       return;

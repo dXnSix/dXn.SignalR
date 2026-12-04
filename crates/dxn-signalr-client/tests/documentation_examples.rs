@@ -961,6 +961,12 @@ fn documentation_examples_match_their_compiled_copies() {
         .expect("docs/")
         .map(|entry| entry.expect("docs/ entry").path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+        // Server chapters are compiled and checked by `tests/rust-test-server/tests/documentation_examples.rs`.
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_none_or(|name| name != "16-server.md")
+        })
         .collect();
     chapters.sort();
     documents.extend(chapters);

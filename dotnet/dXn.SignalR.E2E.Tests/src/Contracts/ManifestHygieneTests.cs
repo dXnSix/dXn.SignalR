@@ -103,6 +103,19 @@ public sealed partial class ManifestHygieneTests(AspireEnvironment environment)
     Assert.Empty(prohibited);
   }
 
+  [Theory]
+  [Trait("Category", "Platform")]
+  [Trait("Case", "manifest-hygiene")]
+  [InlineData("dxn-signalr-protocol")]
+  [InlineData("dxn-signalr-server")]
+  public async Task RuntimeAgnosticCratesHaveZeroRuntimeOrBrowserDependencies(string crateName)
+  {
+    HashSet<string> graph = await Cargo.NormalGraphAsync(environment.RepositoryRoot, "-p", crateName, "--all-features");
+    string[] forbidden = ["tokio", "hyper", "axum", "worker", "web-sys", "gloo-net", "gloo-timers"];
+    string[] present = [.. forbidden.Where(graph.Contains)];
+    Assert.Empty(present);
+  }
+
   [GeneratedRegex(@"(?m)^tokio feature ""(?<feature>[^""]+)""")]
   private static partial Regex TokioFeature();
 }

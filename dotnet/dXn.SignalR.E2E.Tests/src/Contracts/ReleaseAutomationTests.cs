@@ -54,7 +54,18 @@ public sealed partial class ReleaseAutomationTests(AspireEnvironment environment
     AssertMatches("release-plz.toml", workspace, @"(?m)^#.*1\.x policy.*\n(?:#.*\n)*semver_check = false$");
     AssertMatches("release-plz.toml", workspace, @"(?m)^#.*\n(?:#.*`feat`.*\n)(?:#.*\n)*release_commits = ");
     AssertMatches("release-plz.toml", configuration, @"(?m)^\[\[package\]\]\nname = ""dxn-signalr-client""\nversion_group = ""dxn-signalr""\ngit_tag_enable = true\ngit_release_enable = true\nchangelog_update = true\nchangelog_path = ""CHANGELOG\.md""$");
-    AssertMatches("release-plz.toml", configuration, @"(?m)^\[\[package\]\]\nname = ""dxn-signalr-protocol""\nversion_group = ""dxn-signalr""$");
+    foreach(string member in new[]
+            {
+              "dxn-signalr-protocol",
+              "dxn-signalr-macros",
+              "dxn-signalr-server",
+              "dxn-signalr-server-tokio",
+              "dxn-signalr-cloudflare"
+            })
+    {
+      AssertMatches("release-plz.toml", configuration, $@"(?m)^\[\[package\]\]\nname = ""{Regex.Escape(member)}""\nversion_group = ""dxn-signalr""$");
+      AssertMatches("release-plz.toml", configuration, $@"(?m)^\s+""{Regex.Escape(member)}"",$");
+    }
   }
 
   [Fact]

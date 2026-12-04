@@ -1,6 +1,6 @@
 ---
 name: dxn-signalr
-description: Use, integrate, change, and validate dXn.SignalR (`dxn-signalr-client` / Rust crate `dxn_signalr_client` and `dxn-signalr-protocol` / `dxn_signalr_protocol`), the ASP.NET Core SignalR client for native Tokio (Windows, Linux, macOS, Android, iOS) and browser WebAssembly in this repository (dXn.SignalR). Use for adding the dependency and Cargo features, connecting (endpoints, Bearer/Basic auth, negotiation and redirects, skip_negotiation, runtime handles), invoke/send/server streams and stream cancellation, server-to-client callbacks and client results, JSON vs MessagePack and Rust/.NET DTO mapping, ConnectionStatus, keep-alive and timeouts, pause/resume, clone and disconnect semantics, retry policies, manual reconnection and stateful reconnect, rustls TLS features and private CAs, browser/Web Worker/multithreaded WASM, Android and iOS setup, ASP.NET Core server configuration, errors and logging, and for changing the crates with their Aspire end-to-end validation.
+description: Use, integrate, change, and validate dXn.SignalR (`dxn-signalr-client`, `dxn-signalr-protocol`, `dxn-signalr-macros`, `dxn-signalr-server`, `dxn-signalr-server-tokio`, and `dxn-signalr-cloudflare`), the full-stack ASP.NET Core SignalR client, server, and Cloudflare Durable Objects workspace for native Tokio (Windows, Linux, macOS, Android, iOS), browser WebAssembly, and Cloudflare Workers. Use for adding dependencies and Cargo features, connecting clients, invoke/send/streams, callbacks and client results, JSON vs MessagePack, reconnection and stateful reconnect, rustls TLS, building Rust SignalR hubs (`#[hub]`, `#[hub_client]`, `HubBuilder`, Axum/Hyper), deploying Cloudflare Durable Objects hubs with WebSocket Hibernation, and running Aspire multi-server bidirectional E2E validation (`DXN_SIGNALR_E2E_SERVERS`).
 ---
 
 # dxn-signalr
@@ -14,12 +14,15 @@ is in [`docs/`](../../../docs/README.md). Every Rust example in the README and `
 `cargo test -p dxn-signalr-client documentation_examples_` fails when a changed block has no
 matching copy. Examples in these references may be fragments that assume a `client` in scope.
 
-The client package is `dxn-signalr-client`, imported as `dxn_signalr_client`; the workspace is
-released as git tags `vX.Y.Z`, not on crates.io or any registry, so consumers pin a release tag
+The workspace contains six lockstep crates (`dxn-signalr-protocol`, `dxn-signalr-client`,
+`dxn-signalr-macros`, `dxn-signalr-server`, `dxn-signalr-server-tokio`, and
+`dxn-signalr-cloudflare`) released under one git tag `vX.Y.Z` (not on crates.io or any registry),
+so consumers pin a release tag
 (`dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }`; see
-[releasing](../../../docs/releasing.md)). One API covers native Tokio targets and browser
+[releasing](../../../docs/releasing.md)). One client API covers native Tokio targets and browser
 `wasm32-unknown-unknown`; WASI and other `wasm32` targets do not compile. The transports are
-WebSockets, Server-Sent Events and Long Polling.
+WebSockets, Server-Sent Events and Long Polling (Cloudflare Durable Objects advertises WebSockets
+only by default for hibernation).
 
 ## Reference Router
 
@@ -34,6 +37,8 @@ WebSockets, Server-Sent Events and Long Polling.
 | rustls features, verifiers, providers, extra PEM roots | [TLS](references/tls.md) |
 | Native runtime ownership, browsers, Web Workers, threaded WASM, Android, iOS | [Platforms](references/platforms.md) |
 | What the ASP.NET Core hub must enable | [Server setup](references/server-setup.md) |
+| Building a Rust SignalR server (`#[hub]`, `#[hub_client]`, `HubBuilder`, Axum/Hyper) | [SignalR server](../../../docs/16-server.md) |
+| Hosting hubs on Cloudflare Workers & SQLite Durable Objects | [Cloudflare Durable Objects](../../../docs/17-cloudflare-durable-objects.md) |
 | Error messages, logging, known limitations | [Troubleshooting](references/troubleshooting.md) |
 | Changing the crate: architecture, invariants, tests, Aspire end-to-end cells | [Maintaining](references/maintaining.md) |
 

@@ -6,15 +6,21 @@
 
 **Documentation:** https://dxnsix.github.io/dXn.SignalR/
 
-**An ASP.NET Core SignalR client for Rust, native and in the browser.** `dxn_signalr_client` connects
-Tokio applications on Windows, Linux, macOS, Android and iOS, and WebAssembly applications in the
-browser, to SignalR hubs. One API covers request/response calls, fire-and-forget messages, server
-streams, server-to-client calls with client results, and reconnection, over the JSON or MessagePack
-hub protocol.
+**A full-stack ASP.NET Core SignalR implementation for Rust: client, server, and Cloudflare
+Durable Objects.** `dXn.SignalR` provides a cross-platform client (`dxn-signalr-client` for native
+Tokio on Windows, Linux, macOS, Android and iOS, plus browser WebAssembly), a runtime-agnostic
+SignalR server core (`dxn-signalr-server` + `dxn-signalr-macros`), a native Tokio/Hyper/Axum
+server host (`dxn-signalr-server-tokio`), a Cloudflare Workers & Durable Objects hibernation
+adapter (`dxn-signalr-cloudflare`), and a shared zero-runtime wire protocol crate
+(`dxn-signalr-protocol`).
 
-The workspace has no UI dependency — use `dxn-signalr-client` from any UI, a game loop, a service,
-or a test, or depend on the runtime-free `dxn-signalr-protocol` crate directly for wire-protocol
-interop.
+One protocol layer covers request/response calls, fire-and-forget messages, bidirectional
+streaming, server-to-client calls with client results, groups, authentication refresh, and
+stateful reconnect over JSON and MessagePack — verified bidirectionally against ASP.NET Core,
+the official `.NET` `Microsoft.AspNetCore.SignalR.Client`, and `@microsoft/signalr`.
+
+The workspace has no UI dependency — use any crate from a UI, a game loop, an edge worker, an
+Axum service, or a test.
 
 ## Highlights
 
@@ -29,6 +35,8 @@ interop.
 | **HTTP as the official clients send it** | The official `User-Agent`, request headers (`with_header`), invocation headers such as W3C `traceparent` (`with_invocation_headers`), a cookie jar for load-balancer affinity (`with_cookie_jar`, native), a hook for every request (`with_request_hook`, native), HTTP/2 as the .NET client negotiates it (`with_http_version`, native), experimental HTTP/3 (`http3` feature), and a connect bound (`with_connect_timeout`, 120 s as .NET). |
 | **Proxies** | Native clients use the system proxy by default: the environment variables, WinHTTP, CFNetwork or Android's `ProxySelector`, including auto-config scripts. Explicit HTTP, HTTPS and SOCKS4/5 proxies (`with_proxy`), PAC files (`with_proxy_auto_config`) and `without_proxy()` override it. |
 | **Native TLS with rustls** | No OpenSSL. The platform trust store or bundled roots, `ring` or `aws-lc-rs`, per-connection private CAs, client certificates (`with_client_certificate`), and a hook into the rustls configuration (`with_tls_config_hook`). |
+| **Rust SignalR server (`dxn-signalr-server-tokio`)** | Full ASP.NET Core SignalR server parity over Axum/Hyper: `#[hub]`/`#[hub_client]` macros and macro-free `HubBuilder`, WebSockets (HTTP/1.1 + HTTP/2 RFC 8441), SSE, Long Polling, Stateful Reconnect, `/refresh`, hub filters, streaming, and client results ([SignalR server](docs/16-server.md)). |
+| **Cloudflare Durable Objects (`dxn-signalr-cloudflare`)** | SQLite-backed Durable Objects with WebSocket Hibernation, zero-wake JSON ping auto-response, MessagePack ping fast path, multiplexed alarms, and multi-shard global fan-out ([Cloudflare Durable Objects](docs/17-cloudflare-durable-objects.md)). |
 | **Any executor, any browser thread** | Each native connection runs on its own Tokio runtime, so its futures can be awaited from any executor. The browser transport is event-driven, so it runs on the main thread, in Web Workers and in multithreaded (atomics) builds. |
 | **Fast** | Measured against the official .NET client in the same run: server streams run at 1.5–2.6× its throughput and fan-in at about 1.4×, while invoke latency and send throughput are on par ([measured performance](docs/13-architecture.md#measured-performance)). |
 
@@ -39,7 +47,8 @@ interop.
 | Windows, Linux, macOS | Supported, end-to-end tested in CI |
 | Android (`aarch64`, `x86_64`) | Supported, end-to-end tested on the x86_64 emulator |
 | iOS (device, simulator) | Supported, end-to-end tested on the simulator |
-| Browser `wasm32-unknown-unknown`: main thread, Web Workers, multithreaded | Supported, end-to-end tested in Chromium, Firefox and WebKit |
+| Browser `wasm32-unknown-unknown`: main thread, Web Workers, multithreaded | Supported (`dxn-signalr-client`), end-to-end tested in Chromium, Firefox and WebKit |
+| Cloudflare Workers & Durable Objects (`wasm32-unknown-unknown`) | Supported (`dxn-signalr-cloudflare`), WebSockets with Hibernation & SQLite groups/timers |
 | WASI and other `wasm32` targets | Not supported (compile error) |
 
 The transports are WebSockets, Server-Sent Events and Long Polling, as in the official clients. See
@@ -56,6 +65,16 @@ release tag, the latest one on the [Releases page](https://github.com/dXnSix/dXn
 ```toml
 [dependencies]
 dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack"] }
+```
+
+For a Rust SignalR server or Cloudflare Durable Objects worker, pin the same lockstep release tag:
+
+```toml
+[dependencies]
+dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["macros", "messagepack"] }
+dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["axum", "messagepack"] }
+# Or for Cloudflare Workers & Durable Objects (cdylib):
+# dxn-signalr-cloudflare = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack"] }
 ```
 
 `Cargo.lock` records the tagged commit; to upgrade, change the tag. [Releasing](docs/releasing.md)
@@ -213,8 +232,9 @@ and compiled examples. The [guide](docs/README.md) covers the whole API in chapt
 [hub protocols](docs/05-hub-protocols.md), [connection lifecycle](docs/06-connection-lifecycle.md),
 [reconnection](docs/07-reconnection.md), [TLS](docs/08-tls.md), [platforms](docs/09-platforms.md),
 [server setup](docs/10-server-setup.md), [errors and logging](docs/11-errors-and-logging.md),
-[limitations](docs/12-limitations.md), [architecture](docs/13-architecture.md), and
-[testing and CI](docs/14-testing.md).
+[limitations](docs/12-limitations.md), [architecture](docs/13-architecture.md),
+[testing and CI](docs/14-testing.md), [SignalR server](docs/16-server.md), and
+[Cloudflare Workers and Durable Objects](docs/17-cloudflare-durable-objects.md).
 
 ## Development prerequisites (Windows)
 
