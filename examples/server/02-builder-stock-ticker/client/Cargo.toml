@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "builder-stock-ticker-client"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+
+[dependencies]
+dxn-signalr-client = { path = "../../../../crates/dxn-signalr-client", features = ["messagepack"] }
+env_logger = "0.11"
+futures = "0.3.32"
+log = "0.4.29"
+serde = { version = "1.0.228", features = ["derive"] }
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "time", "sync"] }
