@@ -32,6 +32,9 @@ runtime dependencies.
 
 ## Related guides
 
+- [Runnable Cloudflare DO examples](../examples/03-cloudflare-do-examples.md),
+  [Cloudflare Actors examples](../examples/04-cloudflare-actors-examples.md), and the
+  [22-example catalog](../examples/README.md)
 - [Rust SignalR server core](../server/README.md) (`dxn-signalr-server`, `#[hub]`, `HubBuilder`,
   `HubFilter`, `HubOptions`)
 - [Client documentation](../client/README.md) (`dxn-signalr-client`)

@@ -226,7 +226,7 @@ client.start().await?;
 ## Documentation
 
 The API reference is the workspace's rustdoc (`cargo doc --workspace --all-features --open`). The
-[documentation index](docs/README.md) is organized into four parts:
+[documentation index](docs/README.md) is organized into five parts:
 
 - **Shared / Workspace:** [Architecture](docs/architecture.md),
   [Testing and CI](docs/testing.md), and [Releasing](docs/releasing.md).
@@ -256,6 +256,12 @@ The API reference is the workspace's rustdoc (`cargo doc --workspace --all-featu
   [ping, streaming, and client results](docs/cloudflare/03-ping-streaming-and-client-results.md),
   [sharding and `HubContext`](docs/cloudflare/04-sharding-and-hub-context.md), and
   [testing and deployment](docs/cloudflare/05-testing-and-deployment.md).
+- **Runnable Examples (22 Aspire-orchestrated projects):**
+  [Examples catalog](docs/examples/README.md) ([`examples/`](examples/README.md)) —
+  [client examples](docs/examples/01-client-examples.md),
+  [server examples](docs/examples/02-server-examples.md),
+  [Cloudflare DO examples](docs/examples/03-cloudflare-do-examples.md), and
+  [Cloudflare Actors examples](docs/examples/04-cloudflare-actors-examples.md).
 
 ## Development prerequisites (Windows)
 

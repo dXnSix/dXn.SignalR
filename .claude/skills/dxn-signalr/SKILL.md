@@ -41,6 +41,7 @@ only by default for hibernation).
 | What the ASP.NET Core hub must enable | [Server setup](references/server-setup.md) |
 | Building a Rust SignalR server (`#[hub]`, `#[hub_client]`, `HubBuilder`, Axum/Hyper) | [SignalR server](../../../docs/server/README.md) |
 | Hosting hubs on Cloudflare Workers & SQLite Durable Objects | [Cloudflare Durable Objects](../../../docs/cloudflare/README.md) |
+| Runnable Aspire-orchestrated example projects (22 client, server, Cloudflare DO & Actors demos) | [Runnable examples](../../../docs/examples/README.md) |
 | Error messages, logging, known limitations | [Troubleshooting](references/troubleshooting.md) |
 | Changing the crate: architecture, invariants, tests, Aspire end-to-end cells | [Maintaining](references/maintaining.md) |
 

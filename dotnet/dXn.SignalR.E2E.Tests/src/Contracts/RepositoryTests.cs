@@ -79,23 +79,58 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
     Assert.Contains("## Platform support", readme, StringComparison.Ordinal);
     Assert.Contains("docs/README.md", readme, StringComparison.Ordinal);
 
-    // Every section README exists and every relative markdown link across README.md and docs/**/*.md resolves.
+    // Every section README and examples guide exists, all 22 Aspire examples have required scaffolding,
+    // and every relative markdown link across README.md, examples/**/README.md, and docs/**/*.md resolves.
     string[] sectionIndexes =
     [
       Path.Combine(root, "docs", "README.md"),
       Path.Combine(root, "docs", "client", "README.md"),
       Path.Combine(root, "docs", "server", "README.md"),
-      Path.Combine(root, "docs", "cloudflare", "README.md")
+      Path.Combine(root, "docs", "cloudflare", "README.md"),
+      Path.Combine(root, "docs", "examples", "README.md"),
+      Path.Combine(root, "docs", "examples", "01-client-examples.md"),
+      Path.Combine(root, "docs", "examples", "02-server-examples.md"),
+      Path.Combine(root, "docs", "examples", "03-cloudflare-do-examples.md"),
+      Path.Combine(root, "docs", "examples", "04-cloudflare-actors-examples.md"),
+      Path.Combine(root, "examples", "README.md")
     ];
     foreach(string sectionIndex in sectionIndexes)
     {
       Assert.True(File.Exists(sectionIndex), $"missing documentation index: {Path.GetRelativePath(root, sectionIndex)}");
     }
 
+    (string Category, int ExpectedCount)[] exampleCategories =
+    [
+      ("client", 6),
+      ("server", 6),
+      ("cloudflare-do", 6),
+      ("cloudflare-actors", 4)
+    ];
+    int totalExamples = 0;
+    foreach((string category, int expectedCount) in exampleCategories)
+    {
+      string categoryDir = Path.Combine(root, "examples", category);
+      Assert.True(Directory.Exists(categoryDir), $"missing examples category directory: examples/{category}");
+      string[] projectDirs = Directory.GetDirectories(categoryDir);
+      Assert.Equal(expectedCount, projectDirs.Length);
+      foreach(string projectDir in projectDirs)
+      {
+        totalExamples++;
+        string rel = Path.GetRelativePath(root, projectDir);
+        Assert.True(File.Exists(Path.Combine(projectDir, "aspire.config.json")), $"{rel} is missing aspire.config.json");
+        Assert.True(File.Exists(Path.Combine(projectDir, "apphost", "AppHost.csproj")), $"{rel} is missing apphost/AppHost.csproj");
+        Assert.True(File.Exists(Path.Combine(projectDir, "README.md")), $"{rel} is missing README.md");
+      }
+    }
+
+    Assert.Equal(22, totalExamples);
+
     string[] allMarkdownFiles =
     [
       Path.Combine(root, "README.md"),
-      .. Directory.EnumerateFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories)
+      .. Directory.EnumerateFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories),
+      .. Directory.EnumerateFiles(Path.Combine(root, "examples"), "README.md", SearchOption.AllDirectories)
+                  .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
     ];
     List<string> brokenLinks = [];
     foreach(string markdownFile in allMarkdownFiles)

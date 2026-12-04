@@ -40,6 +40,7 @@ ASP.NET Core SignalR server implementation in Rust with full wire compatibility 
 
 ## Related guides
 
+- [Runnable server examples](../examples/02-server-examples.md) and the [22-example catalog](../examples/README.md)
 - [Cloudflare Workers & Durable Objects adapter](../cloudflare/README.md) (runs the exact same `dxn-signalr-server` hubs on Cloudflare Durable Objects)
 - [Client documentation](../client/README.md)
 - [Workspace architecture](../architecture.md) and [Testing and CI](../testing.md)

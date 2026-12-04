@@ -5,8 +5,8 @@ ASP.NET Core SignalR (`dxn-signalr-protocol`, `dxn-signalr-client`, `dxn-signalr
 `dxn-signalr-server`, `dxn-signalr-server-tokio`, and `dxn-signalr-cloudflare`). The
 [repository README](../README.md) gives a short overview.
 
-Documentation is organized into three focused sections — **Client**, **Server**, and
-**Cloudflare Durable Objects** — alongside shared workspace guides.
+Documentation is organized into four focused sections — **Client**, **Server**,
+**Cloudflare Durable Objects**, and **Runnable Examples** — alongside shared workspace guides.
 
 ## Shared / Workspace
 
@@ -62,3 +62,15 @@ Start at the [Cloudflare overview](cloudflare/README.md) (`dxn-signalr-cloudflar
 | [03. Ping, streaming, and client results](cloudflare/03-ping-streaming-and-client-results.md) | Zero-wake edge JSON ping auto-response (`{"type":6}\x1e`), zero-allocation MessagePack ping `[0x02, 0x91, 0x06]` fast-path, streaming (`wait_until`, durable upload buffering), and hibernation-safe `InvokeAsync`. |
 | [04. Sharding and HubContext](cloudflare/04-sharding-and-hub-context.md) | `ShardRouter` strategies, HMAC-SHA256 stateless `/negotiate` tokens, auth & `X-SignalR-*` sanitization, blocking `/__dispatch`, external `CloudflareHubContext`, and `SignalRCoordinatorDO` global fan-out. |
 | [05. Testing and deployment](cloudflare/05-testing-and-deployment.md) | Tier 1 `MockDoHost` (`simulate_hibernation()`, 23/23 `ScaleoutHubLifetimeManagerTests`), Tier 2 Vitest `workerd`, Tier 3 Aspire `wrangler dev` E2E, and production deployment checklist. |
+
+## Runnable Examples (`docs/examples/`)
+
+Start at the [Examples catalog](examples/README.md) (or browse [`examples/`](../examples/README.md))
+for **22 runnable Aspire-orchestrated example projects**:
+
+| Guide | Covers |
+|---|---|
+| [01. Client examples](examples/01-client-examples.md) | 6 native & browser WASM `dxn-signalr-client` examples (`examples/client/01`–`06`). |
+| [02. Server examples](examples/02-server-examples.md) | 6 Tokio/Hyper/Axum `dxn-signalr-server` examples (`examples/server/01`–`06`). |
+| [03. Cloudflare DO examples](examples/03-cloudflare-do-examples.md) | 6 standard Rust SQLite Durable Objects `dxn-signalr-cloudflare` examples (`examples/cloudflare-do/01`–`06`). |
+| [04. Cloudflare Actors examples](examples/04-cloudflare-actors-examples.md) | 4 `@cloudflare/actors` & hybrid Rust DO examples (`examples/cloudflare-actors/01`–`04`). |

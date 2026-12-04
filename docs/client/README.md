@@ -55,6 +55,7 @@ supporting WebSockets, Server-Sent Events, and Long Polling over JSON and Messag
 
 ## Related guides
 
+- [Runnable client examples](../examples/01-client-examples.md) and the [22-example catalog](../examples/README.md)
 - [Rust SignalR server guide](../server/README.md)
 - [Cloudflare Workers & Durable Objects guide](../cloudflare/README.md)
 - [Workspace architecture](../architecture.md) and [Testing and CI](../testing.md)

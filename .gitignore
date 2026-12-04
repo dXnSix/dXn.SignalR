@@ -52,6 +52,9 @@ tmp-playwright/
 # Cloudflare Workers / Wrangler build & local persistence output
 .wrangler/
 tests/cloudflare-fixture/build/
+examples/**/build/
+examples/**/pkg/
+examples/**/dist/
 
 # Build output
 bin/

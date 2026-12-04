@@ -33,6 +33,10 @@ platform prerequisites, server hosting, and validation routing. The
 - `crates/dxn-signalr-cloudflare/`: Cloudflare Workers & SQLite-backed Durable Objects adapter
   (WebSocket Hibernation API, zero-wake JSON ping auto-response, MessagePack ping fast path,
   multiplexed SQLite alarms, single/sharded/multi-shard global fan-out).
+- `examples/`: 22 standalone, Aspire-orchestrated runnable example projects across
+  `examples/client/` (6), `examples/server/` (6), `examples/cloudflare-do/` (6), and
+  `examples/cloudflare-actors/` (4); see [docs/examples/README.md](docs/examples/README.md) and
+  [examples/README.md](examples/README.md).
 - Standalone excluded test fixtures:
   - `tests/wasm-fixture/`: browser WASM fixture (`cdylib`), driven by Playwright in `tools-node/`.
   - `tests/rust-test-server/`: standalone Rust Tokio SignalR test server binary orchestrated by
