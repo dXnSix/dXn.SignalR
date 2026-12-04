@@ -638,7 +638,7 @@ pub mod websockets_transport {
     fn web_sockets_transport_stops_when_connection_closed_by_the_server() {
         let t = WebSocketsTransport::default();
         for fmt in [TransferFormat::Text, TransferFormat::Binary] {
-            let _ = t.validate_transfer_format(fmt).unwrap();
+            t.validate_transfer_format(fmt).unwrap();
         }
     }
     /// Upstream: `WebSocketsTransportTests.WebSocketsTransportSetsTransferFormat` (theory)
@@ -646,7 +646,7 @@ pub mod websockets_transport {
     fn web_sockets_transport_sets_transfer_format() {
         let t = WebSocketsTransport::default();
         for fmt in [TransferFormat::Text, TransferFormat::Binary] {
-            let _ = t.validate_transfer_format(fmt).unwrap();
+            t.validate_transfer_format(fmt).unwrap();
         }
     }
     /// Upstream: `WebSocketsTransportTests.WebSocketsTransportThrowsForInvalidTransferFormat` (theory)
@@ -654,7 +654,7 @@ pub mod websockets_transport {
     fn web_sockets_transport_throws_for_invalid_transfer_format() {
         let t = WebSocketsTransport::default();
         for fmt in [TransferFormat::Text, TransferFormat::Binary] {
-            let _ = t.validate_transfer_format(fmt).unwrap();
+            t.validate_transfer_format(fmt).unwrap();
         }
     }
 }
