@@ -71,7 +71,7 @@ public sealed partial class ReleaseConsumptionTests(AspireEnvironment environmen
     string[] documents =
     [
       Path.Combine(root, "README.md"),
-      .. Directory.EnumerateFiles(Path.Combine(root, "docs"), "*.md"),
+      .. Directory.EnumerateFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories),
       .. Directory.EnumerateFiles(Path.Combine(root, ".claude", "skills", "dxn-signalr"), "*.md", SearchOption.AllDirectories)
     ];
 

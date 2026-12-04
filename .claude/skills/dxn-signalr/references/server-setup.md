@@ -1,6 +1,6 @@
 # Server setup
 
-Full chapter: [Server setup](../../../../docs/10-server-setup.md). ASP.NET Core 8+ `Program.cs`
+Full chapter: [Server setup](../../../../docs/client/10-server-setup.md). ASP.NET Core 8+ `Program.cs`
 fragments.
 
 | Client feature | Server requirement |

@@ -1,7 +1,7 @@
 # Troubleshooting
 
-Full chapters: [Errors and logging](../../../../docs/11-errors-and-logging.md),
-[Limitations](../../../../docs/12-limitations.md).
+Full chapters: [Errors and logging](../../../../docs/client/11-errors-and-logging.md),
+[Limitations](../../../../docs/client/12-limitations.md).
 
 ## Errors
 
@@ -13,7 +13,7 @@ Branch on `error.kind()` and the structured fields (`status()`, `setting()`,
 `is_transient()` marks timeouts, transport failures and negotiate 408/429/5xx. `Display` is
 redacted (no tokens, `Authorization` values, URL credentials). `From<Error> for String` keeps
 `?` working in `Result<_, String>` code. Migration table:
-[docs](../../../../docs/11-errors-and-logging.md#migrating-from-string-errors).
+[docs](../../../../docs/client/11-errors-and-logging.md#migrating-from-string-errors).
 
 | Kind and fields | Cause and fix |
 |---|---|

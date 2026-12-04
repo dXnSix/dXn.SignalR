@@ -1,7 +1,9 @@
 # Server setup
 
-The client talks to standard ASP.NET Core SignalR. This chapter lists what the server needs for
-each client feature. Snippets are `Program.cs` fragments for ASP.NET Core 8 or later.
+The client talks to standard ASP.NET Core SignalR, as well as the Rust servers in this workspace
+(`dxn-signalr-server-tokio` and `dxn-signalr-cloudflare`). This chapter lists what an ASP.NET Core
+server needs for each client feature (snippets are `Program.cs` fragments for ASP.NET Core 8 or
+later), followed by notes for connecting to Rust Tokio and Cloudflare Durable Objects servers.
 
 ## Minimal hub
 
@@ -167,3 +169,36 @@ builder.Services.AddSignalR(options => options.EnableDetailedErrors = true);
 
 The client follows negotiate redirects with access tokens, which is how Azure SignalR Service
 hands clients to the service endpoint. Use the default negotiation (not `skip_negotiation()`).
+
+## Connecting to a Rust Tokio server (`dxn-signalr-server-tokio`)
+
+`dxn-signalr-server-tokio` implements the same ASP.NET Core SignalR wire protocol, `/negotiate`
+v0/v1 contract, all three transports (WebSockets over HTTP/1.1 Upgrade and HTTP/2 Extended CONNECT
+RFC 8441, Server-Sent Events, Long Polling), JSON and MessagePack, Stateful Reconnect, and
+`POST /refresh` authentication refresh. No client-side changes are needed when switching between an
+ASP.NET Core hub and a `dxn-signalr-server-tokio` hub:
+
+- Enable MessagePack on the server with the `messagepack` feature on `dxn-signalr-server` and
+  `dxn-signalr-server-tokio`.
+- Enable Stateful Reconnect by setting `transport_options.allow_stateful_reconnects = true` in
+  `HttpConnectionDispatcherOptions`.
+- Enable TLS (`https`/`wss`) with the `tls` feature (`axum::tls::build_tls_acceptor` and
+  `serve_tls_connection`).
+
+See the [Rust SignalR server guide](../server/README.md).
+
+## Connecting to a Cloudflare Durable Objects server (`dxn-signalr-cloudflare`)
+
+`dxn-signalr-cloudflare` hosts hubs on Cloudflare Workers and SQLite-backed Durable Objects using
+the WebSocket Hibernation API:
+
+- **WebSockets only:** `/negotiate` advertises only WebSockets (`Text` and `Binary` transfer
+  formats) so Durable Objects can hibernate between frames. Do not force `LONG_POLLING` or
+  `SERVER_SENT_EVENTS` in `with_transports(...)`.
+- **Direct WebSockets:** `skip_negotiation()` with `Transports::WEB_SOCKETS` is supported.
+- **Authentication:** `EdgeWorkerRouter` accepts `Authorization: Bearer <token>` headers and
+  `?access_token=<token>` query parameters at the edge before waking any Durable Object.
+- **Keep-alive:** JSON pings (`{"type":6}\x1e`) are auto-answered at the edge with zero DO wakeups;
+  MessagePack pings (`[0x02, 0x91, 0x06]`) use a zero-allocation fast path.
+
+See the [Cloudflare Workers & Durable Objects guide](../cloudflare/README.md).

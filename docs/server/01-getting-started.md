@@ -1,22 +1,13 @@
-# SignalR server (Rust Tokio)
+# Getting started with the Rust SignalR server
 
-`dxn-signalr-server`, `dxn-signalr-macros`, and `dxn-signalr-server-tokio` implement an ASP.NET Core
-SignalR server in Rust with full wire compatibility for the official .NET client, the
-`@microsoft/signalr` JavaScript client, and `dxn-signalr-client`.
-
-## Crate split
-
-| Crate | Purpose | Runtime dependencies |
-|---|---|---|
-| `dxn-signalr-protocol` | Wire codecs (JSON & MessagePack), framing, handshake, negotiate, stateful reconnect buffer | None (compiles on `wasm32-unknown-unknown`) |
-| `dxn-signalr-server` | Sans-I/O `ConnectionMachine`, `Hub`, `HubBuilder`, `DefaultHubDispatcher`, `DefaultHubLifetimeManager`, filters, streaming, client results, auth | None (compiles on `wasm32-unknown-unknown`) |
-| `dxn-signalr-macros` | Optional `#[hub]`, `#[hub_method("...")]`, and `#[hub_client]` procedural macros | Proc-macro crate |
-| `dxn-signalr-server-tokio` | Native Tokio/Hyper/Axum HTTP Connections host: WebSockets (HTTP/1.1 Upgrade & HTTP/2 RFC 8441 Extended CONNECT), Server-Sent Events, Long Polling, `/negotiate`, `/refresh`, optional `rustls` TLS | Tokio, Hyper, Axum (feature `axum`), rustls (feature `tls`) |
+This chapter shows how to add the server crates, define your first hub (using either procedural
+macros or the macro-free `HubBuilder`), and host it on Axum or Hyper.
 
 ## Installation
 
-Pin a single lockstep release tag from the
-[Releases page](https://github.com/dXnSix/dXn.SignalR/releases):
+All workspace crates are released in lockstep under git tags `vX.Y.Z` (not on crates.io). Pin a
+release tag from the [Releases page](https://github.com/dXnSix/dXn.SignalR/releases); see
+[Releasing](../releasing.md):
 
 ```toml
 [dependencies]
@@ -24,10 +15,21 @@ dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.
 dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["axum", "messagepack", "tls"] }
 ```
 
-## Defining a hub with `#[hub]` and `#[hub_client]`
+### Cargo features
+
+| Crate | Feature | Default | Effect |
+|---|---|---|---|
+| `dxn-signalr-server` | `macros` | on | Re-exports `#[hub]`, `#[hub_method]`, and `#[hub_client]` from `dxn-signalr-macros`. |
+| `dxn-signalr-server` | `messagepack` | off | Enables `MessagePackHubProtocol` and MessagePack encoding/decoding. |
+| `dxn-signalr-server` | `test-support` | off | Exposes reusable upstream `Specification.Tests` runners (for custom lifetime manager / scaleout adapters). |
+| `dxn-signalr-server-tokio` | `axum` | on | Enables `SignalRRouterExt` (`map_hub`, `map_connection_handler`) on `axum::Router`. |
+| `dxn-signalr-server-tokio` | `messagepack` | off | Enables MessagePack hub protocol support in the Tokio host. |
+| `dxn-signalr-server-tokio` | `tls` | off | Enables `axum::tls::build_tls_acceptor` and `serve_tls_connection` via `rustls` (`ring` provider, ALPN `h2` + `http/1.1`). |
+
+## Option A: Defining a hub with `#[hub]` and `#[hub_client]`
 
 Use `#[hub_client]` on a trait to generate a strongly-typed client proxy (mirroring ASP.NET Core's
-`Hub<T>`), and `#[hub]` on an `impl` block to generate wire method dispatch with compile-time
+`Hub<T>`), and `#[hub]` on an `impl` block to generate `build_hub_descriptor` with compile-time
 validation against overloading and generic hub methods:
 
 ```rust
@@ -72,7 +74,11 @@ impl ChatHub {
 }
 ```
 
-## Defining a hub without macros (`HubBuilder`)
+Then produce the runtime `HubDescriptor` with `ChatHub::build_hub_descriptor("ChatHub", Arc::new(ChatHub))?`.
+See [Macros and typed clients](03-macros-and-typed-clients.md) for all supported attributes and
+injected parameter types.
+
+## Option B: Defining a hub without macros (`HubBuilder`)
 
 Every server feature is also available through the macro-free `Hub` trait and `HubBuilder`:
 
@@ -97,7 +103,7 @@ fn build_echo_hub() -> Result<HubDescriptor, ServerError> {
 ## Hosting on Axum (`SignalRRouterExt`)
 
 Mount any `HubConnectionHandler` on an `axum::Router` using `SignalRRouterExt::map_hub`. This
-exposes `<pattern>`, `<pattern>/negotiate`, and (when `enable_authentication_refresh` is enabled)
+registers `<pattern>`, `<pattern>/negotiate`, and (when `enable_authentication_refresh` is enabled)
 `<pattern>/refresh`:
 
 ```rust
@@ -153,60 +159,16 @@ fn build_router() -> Result<Router, dxn_signalr_server::ServerError> {
 }
 ```
 
-## Out-of-band broadcasts (`HubContext`)
+## Hosting directly on Hyper (`SignalRHyperService`)
 
-Share a `HubContext` (or strongly-typed `TypedHubContext`) with background tasks or HTTP handlers
-to push messages outside a hub invocation:
+When you need HTTP/2 Extended `CONNECT` (RFC 8441) WebSockets or direct `rustls` ALPN serving
+without Axum, construct a `SignalRHyperService` and pass it to `serve_http1_connection`,
+`serve_http2_connection`, or `axum::tls::serve_tls_connection`. See
+[Transports and Tokio host](06-transports-and-tokio-host.md#hyper-and-tls-hosting).
 
-```rust
-use std::sync::Arc;
-use dxn_signalr_server::{
-    ClientProxy, DefaultHubLifetimeManager, EncodedArg, HubContext, ServerError,
-};
+## Where to go next
 
-async fn broadcast_alert(lifetime: Arc<DefaultHubLifetimeManager>) -> Result<(), ServerError> {
-    let hub_context = HubContext::<()>::new(lifetime);
-    hub_context
-        .clients()
-        .all()
-        .send_core("Alert", &[EncodedArg::from("deployment complete")])
-        .await
-}
-```
-
-## Defaults and transports
-
-`HubOptions::new()` and `HttpConnectionDispatcherOptions::new()` match ASP.NET Core SignalR
-defaults verbatim:
-
-| Option | Default |
-|---|---|
-| `handshake_timeout` | `15s` |
-| `keep_alive_interval` | `15s` |
-| `client_timeout_interval` | `30s` |
-| `maximum_receive_message_size` | `Some(32_768)` (32 KiB) |
-| `enable_detailed_errors` | `Some(false)` |
-| `stream_buffer_capacity` | `Some(10)` |
-| `maximum_parallel_invocations_per_client` | `1` |
-| `stateful_reconnect_buffer_size` | `100_000` bytes |
-| `application_max_buffer_size` / `transport_max_buffer_size` | `65_536` bytes |
-| `long_polling.poll_timeout` | `90s` |
-| `web_sockets.close_timeout` | `5s` |
-| `ConnectionOptions::disconnect_timeout` | `15s` |
-
-All three ASP.NET Core transports are supported:
-
-- **WebSockets:** HTTP/1.1 `Upgrade` and HTTP/2 Extended `CONNECT` (RFC 8441), negotiated or
-  direct (`skipNegotiation`), with optional `SubProtocolSelector` and stateful reconnect socket
-  swapping.
-- **Server-Sent Events:** Text-only (`TransferFormat::Text`) with `POST` send channel.
-- **Long Polling:** `GET` poll (`200` data/timeout, `204` closed/superseded), `POST` send, and
-  `DELETE` graceful termination (`202 Accepted`).
-- **Authentication refresh:** Enable `transport_options.enable_authentication_refresh = true` to
-  expose `POST <pattern>/refresh` (enforcing the `X-SignalR-Connection-Token` header).
-
-## TLS with `rustls`
-
-Enable the `tls` feature on `dxn-signalr-server-tokio` to use `axum::tls::build_tls_acceptor`
-(which negotiates ALPN `h2` and `http/1.1` with the `ring` provider) and
-`axum::tls::serve_tls_connection`.
+- [Hubs and dispatch](02-hubs-and-dispatch.md) explains `Hub`, `HubCallerContext`, `HubClients`,
+  `GroupManager`, `HubContext`, and `HubOptions`.
+- [Transports and Tokio host](06-transports-and-tokio-host.md) covers WebSockets, SSE, Long
+  Polling, Stateful Reconnect, and `rustls` TLS.

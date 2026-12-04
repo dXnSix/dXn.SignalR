@@ -59,8 +59,10 @@ platform prerequisites, server hosting, and validation routing. The
   Core wire behavior aligned across JSON and MessagePack.
 - A public API or behavior change updates the README examples, the matching `docs/` chapter, and
   the skill references in the same change. Every ` ```rust ` example in `README.md` and `docs/`
-  must compile: `crates/dxn-signalr-client/tests/documentation_examples.rs` checks client docs and
-  `tests/rust-test-server/tests/documentation_examples.rs` checks `docs/16-server.md`.
+  must compile: `crates/dxn-signalr-client/tests/documentation_examples.rs` checks `README.md`,
+  top-level `docs/*.md`, and `docs/client/*.md`; `tests/rust-test-server/tests/documentation_examples.rs`
+  checks `docs/server/*.md`; and `crates/dxn-signalr-cloudflare/tests/documentation_examples.rs`
+  checks `docs/cloudflare/*.md`.
 
 ## Validation
 
@@ -92,7 +94,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 cargo test --manifest-path tests/rust-test-server/Cargo.toml
 ```
 
-Runtime proof runs through Aspire ([docs/14-testing.md](docs/14-testing.md) lists the
+Runtime proof runs through Aspire ([docs/testing.md](docs/testing.md) lists the
 prerequisites):
 
 ```bash

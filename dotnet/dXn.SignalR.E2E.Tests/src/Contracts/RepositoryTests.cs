@@ -79,16 +79,75 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
     Assert.Contains("## Platform support", readme, StringComparison.Ordinal);
     Assert.Contains("docs/README.md", readme, StringComparison.Ordinal);
 
-    // Every chapter the documentation index links to exists.
-    string index = await File.ReadAllTextAsync(Path.Combine(root, "docs", "README.md"));
-    string[] chapters = [.. ChapterLink().Matches(index).Select(match => match.Groups["file"].Value).Distinct()];
-    Assert.NotEmpty(chapters);
-    foreach(string chapter in chapters)
+    // Every section README exists and every relative markdown link across README.md and docs/**/*.md resolves.
+    string[] sectionIndexes =
+    [
+      Path.Combine(root, "docs", "README.md"),
+      Path.Combine(root, "docs", "client", "README.md"),
+      Path.Combine(root, "docs", "server", "README.md"),
+      Path.Combine(root, "docs", "cloudflare", "README.md")
+    ];
+    foreach(string sectionIndex in sectionIndexes)
     {
-      Assert.True(File.Exists(Path.Combine(root, "docs", chapter)), $"docs/README.md links to missing docs/{chapter}");
+      Assert.True(File.Exists(sectionIndex), $"missing documentation index: {Path.GetRelativePath(root, sectionIndex)}");
     }
 
-    string testing = await File.ReadAllTextAsync(Path.Combine(root, "docs", "14-testing.md"));
+    string[] allMarkdownFiles =
+    [
+      Path.Combine(root, "README.md"),
+      .. Directory.EnumerateFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories)
+    ];
+    List<string> brokenLinks = [];
+    foreach(string markdownFile in allMarkdownFiles)
+    {
+      string text = await File.ReadAllTextAsync(markdownFile);
+      string baseDir = Path.GetDirectoryName(markdownFile)!;
+      bool inFence = false;
+      foreach(string rawLine in text.ReplaceLineEndings("\n").Split('\n'))
+      {
+        string trimmed = rawLine.TrimStart();
+        if(trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+          inFence = !inFence;
+          continue;
+        }
+
+        if(inFence)
+        {
+          continue;
+        }
+
+        foreach(Match match in MarkdownLink().Matches(rawLine))
+        {
+          string target = match.Groups["target"].Value.Trim();
+          if(string.IsNullOrEmpty(target)
+             || target.StartsWith('#')
+             || target.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+             || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+             || target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
+          {
+            continue;
+          }
+
+          int hashIdx = target.IndexOf('#');
+          string pathPart = hashIdx >= 0 ? target[..hashIdx] : target;
+          if(string.IsNullOrEmpty(pathPart))
+          {
+            continue;
+          }
+
+          string resolved = Path.GetFullPath(Path.Combine(baseDir, pathPart));
+          if(!File.Exists(resolved) && !Directory.Exists(resolved))
+          {
+            brokenLinks.Add($"{Path.GetRelativePath(root, markdownFile)} -> {target}");
+          }
+        }
+      }
+    }
+
+    Assert.Empty(brokenLinks);
+
+    string testing = await File.ReadAllTextAsync(Path.Combine(root, "docs", "testing.md"));
     foreach(string required in new[]
             {
               "## Testing with Aspire",
@@ -111,7 +170,9 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
 
     string documentation = string.Join(
       '\n',
-      await Task.WhenAll(chapters.Select(chapter => File.ReadAllTextAsync(Path.Combine(root, "docs", chapter)))));
+      await Task.WhenAll(
+        Directory.EnumerateFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories)
+                 .Select(file => File.ReadAllTextAsync(file))));
     foreach(string required in new[]
             {
               "init_with_env",
@@ -126,9 +187,9 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
       Assert.Contains(required, documentation, StringComparison.Ordinal);
     }
 
-    string limitations = await File.ReadAllTextAsync(Path.Combine(root, "docs", "12-limitations.md"));
+    string limitations = await File.ReadAllTextAsync(Path.Combine(root, "docs", "client", "12-limitations.md"));
     Assert.Contains("## Not covered by tests", limitations, StringComparison.Ordinal);
-    string connecting = await File.ReadAllTextAsync(Path.Combine(root, "docs", "02-connecting.md"));
+    string connecting = await File.ReadAllTextAsync(Path.Combine(root, "docs", "client", "02-connecting.md"));
     Assert.Contains("### Long Polling", connecting, StringComparison.Ordinal);
     Assert.Contains("### Server-Sent Events", connecting, StringComparison.Ordinal);
 
@@ -139,8 +200,8 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
     }
   }
 
-  [GeneratedRegex(@"\]\((?<file>\d\d-[a-z0-9-]+\.md)(#[^)]*)?\)")]
-  private static partial Regex ChapterLink();
+  [GeneratedRegex(@"\]\((?<target>[^)\s]+)\)")]
+  private static partial Regex MarkdownLink();
 
   [Fact]
   [Trait("Category", "Repository")]

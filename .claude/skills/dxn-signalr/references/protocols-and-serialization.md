@@ -1,6 +1,6 @@
 # Protocols and serialization
 
-Full chapter: [Hub protocols and serialization](../../../../docs/05-hub-protocols.md).
+Full chapter: [Hub protocols and serialization](../../../../docs/client/05-hub-protocols.md).
 
 ## Choosing
 

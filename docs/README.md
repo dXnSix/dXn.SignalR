@@ -1,71 +1,64 @@
 # dXn.SignalR documentation
 
-This is the technical documentation for `dXn.SignalR`, a 6-crate Rust workspace for ASP.NET Core
-SignalR (`dxn-signalr-protocol`, `dxn-signalr-client`, `dxn-signalr-macros`, `dxn-signalr-server`,
-`dxn-signalr-server-tokio`, and `dxn-signalr-cloudflare`). The [repository README](../README.md)
-gives a short overview. These chapters explain the client API surface, connection and reconnection
-semantics, platform requirements, ASP.NET Core and Rust Tokio server hosting, and Cloudflare
-Durable Objects deployment.
+This is the technical documentation for `dXn.SignalR`, a 6-crate Rust workspace for full-stack
+ASP.NET Core SignalR (`dxn-signalr-protocol`, `dxn-signalr-client`, `dxn-signalr-macros`,
+`dxn-signalr-server`, `dxn-signalr-server-tokio`, and `dxn-signalr-cloudflare`). The
+[repository README](../README.md) gives a short overview.
 
-## Chapters
+Documentation is organized into three focused sections — **Client**, **Server**, and
+**Cloudflare Durable Objects** — alongside shared workspace guides.
 
-### Part I: Using the client
+## Shared / Workspace
 
-1. [Getting started](01-getting-started.md): installation, Cargo features, toolchain, and a first
-   connection on native and in the browser.
-2. [Connecting](02-connecting.md): endpoints, authentication, negotiation, and the complete
-   `ConnectionConfiguration` reference.
-3. [Calling the hub](03-calling-the-hub.md): `invoke`, `send`, server streams, arguments, return
-   types, cancellation, and concurrency.
-4. [Server-to-client calls](04-server-callbacks.md): `register`, `InvocationContext`, client
-   results, and unregistering.
-5. [Hub protocols and serialization](05-hub-protocols.md): JSON and MessagePack, and how to match
-   Rust and .NET types on the wire.
+| Guide | Covers |
+|---|---|
+| [Architecture](architecture.md) | 6-crate virtual workspace layout, dependency DAG, `dxn-signalr-protocol` wire layer, Sans-I/O separation, `wasm32` browser vs Cloudflare Workers isolation, client internals, and measured performance. |
+| [Testing and CI](testing.md) | Unit and property tests, 797-test upstream ASP.NET Core parity manifest, Aspire multi-server bidirectional E2E (`DXN_SIGNALR_E2E_SERVERS`), Cloudflare `MockDoHost` + Vitest `workerd`, benchmarks, and static contracts. |
+| [Releasing](releasing.md) | Lockstep workspace release tags (`vX.Y.Z`), `release-plz` and release pull requests, the 1.x policy, `RELEASE_PLZ_TOKEN`, and the by-hand fallback. |
 
-### Part II: Connection management
+## Client (`docs/client/`)
 
-6. [Connection lifecycle](06-connection-lifecycle.md): `ConnectionStatus`, keep-alive and
-   timeouts, `pause`/`resume`, clones, and disconnecting.
-7. [Reconnection](07-reconnection.md): retry policies, automatic and manual reconnection, and
-   stateful reconnect with replay.
-8. [TLS](08-tls.md): rustls features, certificate verifiers, crypto providers, and private CAs.
+Start at the [Client overview](client/README.md) (`dxn-signalr-client` for native Tokio and browser
+WebAssembly):
 
-### Part III: Platforms and servers
+| Chapter | Covers |
+|---|---|
+| [01. Getting started](client/01-getting-started.md) | Installation, Cargo features, toolchain, and a first connection on native and in the browser. |
+| [02. Connecting](client/02-connecting.md) | Endpoints, authentication, negotiation, WebSockets/SSE/Long Polling, proxies, HTTP/2 & HTTP/3, and `ConnectionConfiguration`. |
+| [03. Calling the hub](client/03-calling-the-hub.md) | `invoke`, `send`, server streams, client-to-server upload streams, arguments, cancellation, and concurrency. |
+| [04. Server-to-client calls](client/04-server-callbacks.md) | `register`, `register_async`, `register_typed`, `InvocationContext`, client results, and unregistering. |
+| [05. Hub protocols and serialization](client/05-hub-protocols.md) | JSON and MessagePack, and matching Rust and .NET types on the wire. |
+| [06. Connection lifecycle](client/06-connection-lifecycle.md) | `new`/`start`/`stop`, `ConnectionStatus`, keep-alive and timeouts, `pause`/`resume`, clones, and disconnecting. |
+| [07. Reconnection](client/07-reconnection.md) | Retry policies, automatic and manual reconnection, and stateful reconnect with replay. |
+| [08. TLS](client/08-tls.md) | rustls features, certificate verifiers, crypto providers, private CAs, client certificates, and `with_tls_config_hook`. |
+| [09. Platforms](client/09-platforms.md) | Native runtime ownership, browsers, Web Workers, multithreaded WASM, Android, and iOS. |
+| [10. Server setup](client/10-server-setup.md) | Configuring ASP.NET Core, Rust Tokio, or Cloudflare Durable Objects servers for each client feature. |
+| [11. Errors and logging](client/11-errors-and-logging.md) | `Error`, `ErrorKind`, common failures, and diagnostics. |
+| [12. Limitations](client/12-limitations.md) | What the client does not do, behavior with caveats, and areas not covered by tests. |
 
-9. [Platforms](09-platforms.md): native runtime ownership, browsers, Web Workers, multithreaded
-   WASM, Android, and iOS.
-10. [Server setup](10-server-setup.md): what the ASP.NET Core application needs for each client
-    feature.
-11. [Errors and logging](11-errors-and-logging.md): the error model, common failures, and
-    diagnostics.
-12. [Limitations](12-limitations.md): what the client does not do, and the risks that are not
-    covered by tests.
+## Server (`docs/server/`)
 
-### Part IV: Working on the library
+Start at the [Server overview](server/README.md) (`dxn-signalr-server`, `dxn-signalr-macros`,
+`dxn-signalr-server-tokio`):
 
-13. [Architecture](13-architecture.md): the module map, the connection pipeline, action storage,
-    and the lifecycle state machine.
-14. [Testing and CI](14-testing.md): the Aspire test graph, multi-server bidirectional interop,
-    end-to-end cells, static contract categories, and the CI checks.
-15. [Releasing](releasing.md): lockstep workspace release tags, release-plz and the release pull
-    request, the 1.x policy, the release token, and the by-hand fallback.
+| Chapter | Covers |
+|---|---|
+| [01. Getting started](server/01-getting-started.md) | Quickstart with `#[hub]`/`#[hub_client]` macros vs macro-free `HubBuilder` and Axum/Hyper mounting. |
+| [02. Hubs and dispatch](server/02-hubs-and-dispatch.md) | `Hub`, `HubCallerContext`, `HubClients`/`HubCallerClients`, `GroupManager`, `HubContext`/`TypedHubContext`, `HubActivator`, `HubOptions`, `DefaultHubLifetimeManager`, and `SerializedHubMessage`. |
+| [03. Macros and typed clients](server/03-macros-and-typed-clients.md) | `#[hub]`, `#[hub_method("...")]`, `#[authorize]`, `#[allow_anonymous]`, and `#[hub_client]` strongly-typed proxies. |
+| [04. Streaming and client results](server/04-streaming-and-client-results.md) | Server-to-client `ServerStream`, client-to-server upload streaming (`ClientStreamReceiver`, `StreamTracker`, `dispatch_action_owned`), and server-to-client `SingleClientProxy::invoke_core`. |
+| [05. Filters and authorization](server/05-filters-and-authorization.md) | `HubFilter` middleware chain, `AuthorizePolicy`/`HubAuthorizationService`, claims principal identity binding, and `POST /refresh`. |
+| [06. Transports and Tokio host](server/06-transports-and-tokio-host.md) | `HttpConnectionDispatcher`, `HttpConnectionDispatcherOptions`, WebSockets (HTTP/1.1 + HTTP/2 RFC 8441), SSE, Long Polling, Stateful Reconnect, `SignalRRouterExt`, `SignalRHyperService`, and `tls`. |
+| [07. Sans-I/O and parity](server/07-sans-io-and-parity.md) | Pure Sans-I/O `ConnectionMachine` (`ConnectionSnapshot`, `RawFrame`, `ServerAction`), custom runtime adapters (`FrameSink`, `GroupStore`, `Clock`, `TimerScheduler`), 797-test ASP.NET Core parity suite, and 23-test `ScaleoutHubLifetimeManagerTests`. |
 
-### Part V: Hosting hubs in Rust
+## Cloudflare Durable Objects (`docs/cloudflare/`)
 
-16. [SignalR server (Rust Tokio)](16-server.md): `#[hub]` and `#[hub_client]` macros, macro-free
-    `HubBuilder`, Axum/Hyper integration, transports, stateful reconnect, and `HubContext`.
-17. [Cloudflare Workers and Durable Objects](17-cloudflare-durable-objects.md): WebSocket
-    Hibernation, SQLite groups and alarms, zero-wake ping handling, and multi-shard fan-out.
+Start at the [Cloudflare overview](cloudflare/README.md) (`dxn-signalr-cloudflare`):
 
-## Conventions
-
-- Examples import from the crate root (`use dxn_signalr_client::...`); every public type is exported
-  there. Short snippets use `?` and `.await`, so they assume an enclosing `async fn` that returns
-  `Result<_, Box<dyn std::error::Error>>`. Native code runs inside a Tokio runtime
-  (`#[tokio::main]`), browser code inside `wasm_bindgen_futures::spawn_local`. Snippets that use
-  `client` without creating it assume a `SignalRClient` from an earlier example, declared
-  `let mut client` where a method takes `&mut self`.
-- Configuration methods take `&mut self` and return `&ConnectionConfiguration`, so call them as
-  separate statements inside the `connect_with` closure instead of chaining them.
-- "Native" means every non-WASM target (Windows, Linux, macOS, Android, iOS). "Browser" means
-  `wasm32-unknown-unknown`, the only supported WebAssembly target.
+| Chapter | Covers |
+|---|---|
+| [01. Getting started](cloudflare/01-getting-started.md) | Crate setup, `worker-build`, `wrangler.toml` with `[[migrations]] new_sqlite_classes`, and Edge Worker + `SignalRHubDO` quickstart. |
+| [02. Hibernation and storage](cloudflare/02-hibernation-and-storage.md) | WebSockets-only `/negotiate`, immutable `cid:`/`uid:` tags, 16 KiB `ConnectionSnapshot` attachments with SQLite `signalr_connection_items` spill, `signalr_groups` + orphan reconciliation, and single multiplexed DO alarm (`signalr_timers`). |
+| [03. Ping, streaming, and client results](cloudflare/03-ping-streaming-and-client-results.md) | Zero-wake edge JSON ping auto-response (`{"type":6}\x1e`), zero-allocation MessagePack ping `[0x02, 0x91, 0x06]` fast-path, streaming (`wait_until`, durable upload buffering), and hibernation-safe `InvokeAsync`. |
+| [04. Sharding and HubContext](cloudflare/04-sharding-and-hub-context.md) | `ShardRouter` strategies, HMAC-SHA256 stateless `/negotiate` tokens, auth & `X-SignalR-*` sanitization, blocking `/__dispatch`, external `CloudflareHubContext`, and `SignalRCoordinatorDO` global fan-out. |
+| [05. Testing and deployment](cloudflare/05-testing-and-deployment.md) | Tier 1 `MockDoHost` (`simulate_hibernation()`, 23/23 `ScaleoutHubLifetimeManagerTests`), Tier 2 Vitest `workerd`, Tier 3 Aspire `wrangler dev` E2E, and production deployment checklist. |

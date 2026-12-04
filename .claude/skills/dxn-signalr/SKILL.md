@@ -9,10 +9,12 @@ Inspect the affected current source first; it is the source of truth (`crates/dx
 re-exported from `crates/dxn-signalr-client/src/lib.rs`, and `crates/dxn-signalr-protocol/src/`).
 Select the reference matching the task, then follow additional links only for a concrete need. Paths
 below are relative to this skill; commands run from the repository root. The long-form documentation
-is in [`docs/`](../../../docs/README.md). Every Rust example in the README and `docs/` must compile;
-`crates/dxn-signalr-client/tests/documentation_examples.rs` holds a compiled copy of each, and
-`cargo test -p dxn-signalr-client documentation_examples_` fails when a changed block has no
-matching copy. Examples in these references may be fragments that assume a `client` in scope.
+is in [`docs/`](../../../docs/README.md). Every Rust example in the README and `docs/` must compile:
+`crates/dxn-signalr-client/tests/documentation_examples.rs` checks `README.md`, `docs/*.md`, and
+`docs/client/*.md`; `tests/rust-test-server/tests/documentation_examples.rs` checks
+`docs/server/*.md`; and `crates/dxn-signalr-cloudflare/tests/documentation_examples.rs` checks
+`docs/cloudflare/*.md`. Examples in these references may be fragments that assume a `client` in
+scope.
 
 The workspace contains six lockstep crates (`dxn-signalr-protocol`, `dxn-signalr-client`,
 `dxn-signalr-macros`, `dxn-signalr-server`, `dxn-signalr-server-tokio`, and
@@ -37,8 +39,8 @@ only by default for hibernation).
 | rustls features, verifiers, providers, extra PEM roots | [TLS](references/tls.md) |
 | Native runtime ownership, browsers, Web Workers, threaded WASM, Android, iOS | [Platforms](references/platforms.md) |
 | What the ASP.NET Core hub must enable | [Server setup](references/server-setup.md) |
-| Building a Rust SignalR server (`#[hub]`, `#[hub_client]`, `HubBuilder`, Axum/Hyper) | [SignalR server](../../../docs/16-server.md) |
-| Hosting hubs on Cloudflare Workers & SQLite Durable Objects | [Cloudflare Durable Objects](../../../docs/17-cloudflare-durable-objects.md) |
+| Building a Rust SignalR server (`#[hub]`, `#[hub_client]`, `HubBuilder`, Axum/Hyper) | [SignalR server](../../../docs/server/README.md) |
+| Hosting hubs on Cloudflare Workers & SQLite Durable Objects | [Cloudflare Durable Objects](../../../docs/cloudflare/README.md) |
 | Error messages, logging, known limitations | [Troubleshooting](references/troubleshooting.md) |
 | Changing the crate: architecture, invariants, tests, Aspire end-to-end cells | [Maintaining](references/maintaining.md) |
 

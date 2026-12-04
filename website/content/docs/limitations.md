@@ -41,7 +41,7 @@ These parts are not exercised:
 - **Performance on one host.** The measured comparison with the .NET client comes from one machine, an Apple M5 running macOS; the earlier Windows run predates the client's latest performance work. See [Performance](./performance.md).
 - **OS proxy settings on Windows and macOS hosts.** Only the `e2e / os-proxy` CI jobs change them, on ephemeral runners.
 - **iOS background timing.** Spawned simulator processes are not foreground apps.
-- **Two unexplained flakes.** A WebKit Long Polling cell on Linux CI occasionally hung while connecting in dispatched runs in October 2026, and one `callbacks` cell on Windows CI once missed a server-to-client call. No cause is confirmed for either; the library's [testing notes](https://github.com/dXnSix/dXn.SignalR/blob/master/docs/12-limitations.md#not-covered-by-tests) list the details.
+- **Two unexplained flakes.** A WebKit Long Polling cell on Linux CI occasionally hung while connecting in dispatched runs in October 2026, and one `callbacks` cell on Windows CI once missed a server-to-client call. No cause is confirmed for either; the library's [testing notes](https://github.com/dXnSix/dXn.SignalR/blob/master/docs/client/12-limitations.md#not-covered-by-tests) list the details.
 
 ## Next
 

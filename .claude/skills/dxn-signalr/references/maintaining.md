@@ -1,7 +1,7 @@
 # Maintaining
 
-Full chapters: [Architecture](../../../../docs/13-architecture.md),
-[Testing and CI](../../../../docs/14-testing.md).
+Full chapters: [Architecture](../../../../docs/architecture.md),
+[Testing and CI](../../../../docs/testing.md).
 
 ## Where things live
 

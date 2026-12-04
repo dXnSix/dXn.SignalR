@@ -66,7 +66,7 @@ prove. Each item says what to do instead where there is an alternative.
 
 The end-to-end suite runs the catalog on Windows, Linux and macOS, in Chromium, Firefox and
 WebKit, on an Android x86_64 emulator, inside the Android test app and on the iOS simulator. Some
-scenarios are excluded from some targets, each with its reason ([Testing](14-testing.md)):
+scenarios are excluded from some targets, each with its reason ([Testing](../testing.md)):
 
 - `http3` runs only where Kestrel serves HTTP/3, so not on macOS, iOS or in browsers.
 - `windows-auth` runs on Windows hosts only.

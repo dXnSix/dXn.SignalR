@@ -1,7 +1,7 @@
 # Setup and connection
 
-Full chapters: [Getting started](../../../../docs/01-getting-started.md),
-[Connecting](../../../../docs/02-connecting.md).
+Full chapters: [Getting started](../../../../docs/client/01-getting-started.md),
+[Connecting](../../../../docs/client/02-connecting.md).
 
 ## Dependency
 

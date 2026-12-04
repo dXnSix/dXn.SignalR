@@ -30,7 +30,7 @@ release tag, the latest one on the [Releases page](https://github.com/dXnSix/dXn
 dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
 ```
 
-`Cargo.lock` records the tagged commit; to upgrade, change the tag. [Releasing](releasing.md)
+`Cargo.lock` records the tagged commit; to upgrade, change the tag. [Releasing](../releasing.md)
 explains how releases are cut and versioned.
 
 The package is `dxn-signalr`; Rust code imports it as `dxn_signalr_client`.
@@ -168,4 +168,4 @@ set headers on a WebSocket, so use Bearer tokens there; the client sends them as
 
 - [Connecting](02-connecting.md) lists every connection option.
 - [Calling the hub](03-calling-the-hub.md) covers invocations and streams.
-- [Server setup](10-server-setup.md) lists what the ASP.NET Core application must enable.
+- [Server setup](10-server-setup.md) lists what ASP.NET Core, Rust Tokio, or Cloudflare DO servers must enable.

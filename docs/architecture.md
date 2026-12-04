@@ -1,9 +1,63 @@
 # Architecture
 
-This chapter is for contributors. It maps the source tree, follows a connection from `connect` to
-the receive loop, and names the invariants that the tests protect.
+This chapter is for contributors. It maps the 6-crate Cargo workspace, its dependency DAG, the
+runtime-free protocol and Sans-I/O server core, `wasm32` target isolation, the client connection
+pipeline, measured performance, and the invariants that the tests protect.
 
-## Module map
+## 6-crate virtual workspace
+
+The root `Cargo.toml` is a pure virtual Cargo workspace (`[workspace]` with shared
+`[workspace.package]` metadata, `publish = false`). All six crates release in lockstep under a
+single `vX.Y.Z` tag (see [Releasing](releasing.md)):
+
+```text
+                       ┌──────────────────────────┐
+                       │   dxn-signalr-protocol   │  (zero runtime deps; native + wasm32)
+                       └────────────┬─────────────┘
+              ┌─────────────────────┴─────────────────────┐
+              ▼                                           ▼
+┌──────────────────────────┐                ┌──────────────────────────┐
+│    dxn-signalr-client    │                │    dxn-signalr-server    │◄── dxn-signalr-macros
+│ (Tokio native OR browser │                │ (Sans-I/O core, hubs,    │    (proc-macro: #[hub],
+│  gloo/web-sys wasm32)    │                │  filters, streams, auth; │     #[hub_method],
+└──────────────────────────┘                │  zero runtime deps)      │     #[hub_client])
+                                            └────────────┬─────────────┘
+                                   ┌─────────────────────┴─────────────────────┐
+                                   ▼                                           ▼
+                     ┌───────────────────────────┐              ┌───────────────────────────┐
+                     │ dxn-signalr-server-tokio  │              │  dxn-signalr-cloudflare   │
+                     │ (Tokio, Hyper, Axum,      │              │ (Cloudflare Workers / DO  │
+                     │  WS/SSE/LP, rustls TLS)   │              │  Hibernation + SQLite;    │
+                     └───────────────────────────┘              │  wasm32 worker SDK seam)  │
+                                                                └───────────────────────────┘
+```
+
+| Crate | Responsibility | Runtime dependencies |
+|---|---|---|
+| `crates/dxn-signalr-protocol` | Bidirectional JSON & MessagePack codecs, incremental `TextRecords`/`BinaryRecords` framing, handshake, `/negotiate` v0/v1, `StatefulMessageBuffer`, `LivenessTracker`, `MaybeSend`/`MaybeSendSync`/`BoxFuture`. | None (`#![cfg_attr(not(test), deny(unwrap_used, expect_used, panic, indexing_slicing))]`). |
+| `crates/dxn-signalr-client` | Cross-platform SignalR client (`SignalRClient`, `ConnectionConfiguration`, native Tokio/Hyper/rustls transports, browser `web-sys`/`gloo` transports, reconnection, stateful reconnect). | Native: Tokio, Hyper, tokio-websockets, rustls. Browser `wasm32`: `web-sys`, `gloo-net`, `gloo-timers`. |
+| `crates/dxn-signalr-macros` | Procedural macros `#[hub]`, `#[hub_method("...")]`, `#[authorize]`, `#[allow_anonymous]`, and `#[hub_client]`. | Proc-macro only (`syn`, `quote`, `proc-macro2`). |
+| `crates/dxn-signalr-server` | Runtime-agnostic ASP.NET Core SignalR server core: pure Sans-I/O `ConnectionMachine` (`ConnectionSnapshot`, `RawFrame`, `ServerAction`), `Hub`, `HubBuilder`, `DefaultHubDispatcher`, `DefaultHubLifetimeManager`, `HubFilter`, `StreamTracker`, `ClientResultsManager`, `ServerMessageBuffer`, authorization & auth refresh. | None (compiles identically on native and `wasm32-unknown-unknown`). |
+| `crates/dxn-signalr-server-tokio` | Native HTTP Connections & SignalR host: `HttpConnectionDispatcher`, `HttpConnectionManager`, `NegotiateHandler`, `RefreshHandler`, `WebSocketsTransport` (HTTP/1.1 + HTTP/2 RFC 8441), `ServerSentEventsTransport`, `LongPollingTransport`, `SignalRRouterExt`, `SignalRHyperService`, optional `rustls` TLS. | Tokio, Hyper, tokio-websockets, optional Axum (`axum`), optional rustls (`tls`). |
+| `crates/dxn-signalr-cloudflare` | Cloudflare Workers & SQLite Durable Objects adapter: `EdgeWorkerRouter`, `ShardRouter`, HMAC-SHA256 stateless `/negotiate`, `SignalRHubDoCore`, `DoState`/`DoWebSocket`/`DoSqlStorage`/`DoShardClient` seam, WebSocket Hibernation attachments + SQLite spill, `MultiplexedAlarmScheduler`, `CloudflareHubContext`, `SignalRCoordinatorCore`. | `wasm32`: `worker`, `wasm-bindgen`, `js-sys`. Native host tests: in-memory SQLite (`rusqlite`) via `MockDoHost`. |
+
+### Sans-I/O separation and `wasm32` target isolation
+
+Two architectural boundaries keep the workspace portable and testable:
+
+1. **Sans-I/O server core (`dxn-signalr-server`):** All wire protocol state transitions live in
+   `ConnectionMachine` / `step_connection`, producing deterministic `ServerAction` enums and a
+   serializable `ConnectionSnapshot`. Native Tokio keeps `ConnectionSnapshot` in RAM; Cloudflare
+   Durable Objects persist it into `ws.serialize_attachment()` so the DO can hibernate between
+   frames without losing protocol state (see [Sans-I/O and parity](server/07-sans-io-and-parity.md)
+   and [Hibernation and storage](cloudflare/02-hibernation-and-storage.md)).
+2. **Strict `wasm32` isolation:** Browser WebAssembly (`dxn-signalr-client` using `web-sys`/`gloo`)
+   and Cloudflare Workers WebAssembly (`dxn-signalr-cloudflare` using `worker`) are completely
+   separate crates with disjoint runtime dependencies. `dxn-signalr-protocol` and
+   `dxn-signalr-server` compile cleanly on `wasm32-unknown-unknown` with zero browser or Workers
+   bindings.
+
+## Client module map (`crates/dxn-signalr-client`)
 
 | Path | Responsibility |
 |---|---|
@@ -213,7 +267,7 @@ socket's `CLOSED` state (browser), bounded by the close timeout.
 
 ## Measured performance
 
-The `Performance` category ([Testing](14-testing.md#performance)) runs each workload against the
+The `Performance` category ([Testing](testing.md#performance)) runs each workload against the
 official .NET client (`Microsoft.AspNetCore.SignalR.Client` 10) in the same Aspire run. Both
 clients use release builds and identical warm-ups, and each figure is the median of three
 alternating rounds. `ReferenceClientBudget` then checks the R2.C4 budgets on those figures:

@@ -1,6 +1,6 @@
 # Platforms
 
-Full chapter: [Platforms](../../../../docs/09-platforms.md).
+Full chapter: [Platforms](../../../../docs/client/09-platforms.md).
 
 ## Support
 

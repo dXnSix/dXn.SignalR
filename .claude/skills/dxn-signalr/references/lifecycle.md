@@ -1,6 +1,6 @@
 # Lifecycle
 
-Full chapter: [Connection lifecycle](../../../../docs/06-connection-lifecycle.md). The model is the
+Full chapter: [Connection lifecycle](../../../../docs/client/06-connection-lifecycle.md). The model is the
 official .NET client's `HubConnection`.
 
 ## Build, start, stop, restart

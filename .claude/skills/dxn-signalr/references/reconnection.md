@@ -1,6 +1,6 @@
 # Reconnection
 
-Full chapter: [Reconnection](../../../../docs/07-reconnection.md).
+Full chapter: [Reconnection](../../../../docs/client/07-reconnection.md).
 
 ## Policies
 

@@ -4,27 +4,34 @@
 
 | Layer | Where | Runs with |
 |---|---|---|
-| Unit and contract tests | `#[cfg(test)]` modules beside the code, `tests/public_connection_configuration.rs`, `tests/public_error_types.rs` | `cargo test` (no server needed) |
-| Documentation examples | rustdoc examples in `src/` (doctests), and `tests/documentation_examples.rs`: a compiled copy of every ```` ```rust ```` block of `README.md` and `docs/`, which the `documentation_examples_` test matches against the documents | `cargo test` (browser copies: `cargo check --target wasm32-unknown-unknown --all-features --test documentation_examples`) |
-| End-to-end scenarios (native) | `tests/e2e/<scenario>.rs` | the Aspire runner only |
+| Unit and property tests | `#[cfg(test)]` modules across all 6 crates, `dxn-signalr-protocol` `proptest` suites, `dxn-signalr-client/tests/public_*.rs` | `cargo test --workspace --all-features` (no server needed) |
+| Upstream ASP.NET Core parity suite (797 tests) | `tests/parity/test-parity-manifest.json`, `crates/dxn-signalr-server/tests/` (`parity_manifest_check.rs`, `scaleout_spec.rs`), `crates/dxn-signalr-server-tokio/tests/` | `cargo test -p dxn-signalr-server -p dxn-signalr-server-tokio --all-features` |
+| Cloudflare Tier 1 (`MockDoHost`) & Tier 2 (`workerd`) | `crates/dxn-signalr-cloudflare/tests/` (`hibernation_eviction.rs`, `mock_do_host.rs`, `ping_auto_response.rs`, `scaleout_23_spec.rs`), `tools-node/vitest.workerd.config.ts` | `cargo test -p dxn-signalr-cloudflare --all-features`; `pnpm --dir tools-node run test:workerd` |
+| Documentation examples | rustdoc examples across all crates, `crates/dxn-signalr-client/tests/documentation_examples.rs`, `tests/rust-test-server/tests/documentation_examples.rs`, `crates/dxn-signalr-cloudflare/tests/documentation_examples.rs` | `cargo test --workspace --all-features` and `cargo test --manifest-path tests/rust-test-server/Cargo.toml --test documentation_examples` |
+| End-to-end scenarios (native) | `crates/dxn-signalr-client/tests/e2e/<scenario>.rs` | the Aspire runner only |
 | End-to-end scenarios (browser) | `tests/wasm-fixture` (Rust) and `tools-node/tests/*.spec.ts` (Playwright) | the Aspire runner only |
+| Bidirectional server interop | Official `.NET` `Microsoft.AspNetCore.SignalR.Client`, `@microsoft/signalr` JS client, and `dxn-signalr-client` against `dotnet`, `rust`, and `cloudflare` servers (`DXN_SIGNALR_E2E_SERVERS`) | the Aspire runner (`Category=E2E` / `Category=ServerInterop`) |
 | Static contracts | `dotnet/dXn.SignalR.E2E.Tests/src/Contracts` | `dotnet test` categories |
-| Micro-benchmarks | `benches/hot_paths.rs`, `benches/connection.rs` | `cargo bench` (see [Performance](#performance)) |
-| Reference-client workloads | `tests/perf` and `dotnet/dXn.SignalR.PerfReference` | the Aspire `Performance` category only |
+| Micro-benchmarks | `crates/dxn-signalr-client/benches/hot_paths.rs`, `benches/connection.rs` | `cargo bench` (see [Performance](#performance)) |
+| Reference-client workloads | `crates/dxn-signalr-client/tests/perf` and `dotnet/dXn.SignalR.PerfReference` | the Aspire `Performance` category only |
 
-Plain `cargo test` never needs a server: the `e2e` test target is declared with `test = false` in
-`Cargo.toml`.
+Plain `cargo test --workspace --all-features` never needs a running server: the `e2e` test target
+is declared with `test = false` in `crates/dxn-signalr-client/Cargo.toml`.
 
 ## Rust checks
 
 ```bash
 cargo fmt --all --check
-cargo clippy --all-targets --test e2e --all-features -- -D warnings
-cargo check --all-targets --test e2e --all-features
-cargo check --target wasm32-unknown-unknown --all-features --lib
-cargo test
-cargo test --features messagepack
-RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy -p dxn-signalr-client --test e2e --all-features -- -D warnings
+cargo check --workspace --all-targets --all-features
+cargo check -p dxn-signalr-protocol --target wasm32-unknown-unknown --all-features --lib
+cargo check -p dxn-signalr-client --target wasm32-unknown-unknown --all-features --lib
+cargo check -p dxn-signalr-server --target wasm32-unknown-unknown --all-features --lib
+cargo check -p dxn-signalr-cloudflare --target wasm32-unknown-unknown --all-features --lib
+cargo test --workspace --all-features
+cargo test --manifest-path tests/rust-test-server/Cargo.toml
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 ```
 
 The toolchain is pinned to Rust 1.97.0 with `clippy`, `rustfmt` and the

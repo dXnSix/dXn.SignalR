@@ -138,7 +138,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/01-getting-started.md`, "A first native client".
+    /// `docs/client/01-getting-started.md`, "A first native client".
     mod getting_started_a_first_native_client {
         use dxn_signalr_client::{CallbackHandler, SignalRClient};
 
@@ -170,7 +170,7 @@ mod native {
         }
     }
 
-    /// `docs/02-connecting.md`, "The entry points".
+    /// `docs/client/02-connecting.md`, "The entry points".
     async fn connecting_the_entry_points(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use dxn_signalr_client::SignalRClient;
 
@@ -194,7 +194,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "The entry points".
+    /// `docs/client/02-connecting.md`, "The entry points".
     async fn connecting_the_entry_points_2(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use dxn_signalr_client::{ConnectionConfiguration, SignalRClient};
 
@@ -207,7 +207,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Access-token factory".
+    /// `docs/client/02-connecting.md`, "Access-token factory".
     async fn connecting_access_token_factory(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("localhost", "chat", |c| {
             c.with_access_token_factory(|| async {
@@ -218,7 +218,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Integrated Windows authentication".
+    /// `docs/client/02-connecting.md`, "Integrated Windows authentication".
     async fn connecting_integrated_windows_authentication(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("intranet.example.com", "chat", |c| {
             // The signed-in Windows account (Kerberos, or NTLM where Kerberos is unavailable).
@@ -228,7 +228,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Request headers".
+    /// `docs/client/02-connecting.md`, "Request headers".
     async fn connecting_request_headers(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("localhost", "chat", |c| {
             c.with_header("X-Tenant", "blue");
@@ -236,7 +236,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Request hooks".
+    /// `docs/client/02-connecting.md`, "Request hooks".
     async fn connecting_request_hooks(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("localhost", "chat", |c| {
             c.with_request_hook(|request| {
@@ -249,7 +249,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Skipping negotiation".
+    /// `docs/client/02-connecting.md`, "Skipping negotiation".
     async fn connecting_skipping_negotiation(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::connect_with("localhost", "chat", |c| {
             c.unsecure();
@@ -261,7 +261,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Transports".
+    /// `docs/client/02-connecting.md`, "Transports".
     async fn connecting_transports(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("localhost", "chat", |c| {
             c.with_transports(dxn_signalr_client::Transports::WEB_SOCKETS | dxn_signalr_client::Transports::LONG_POLLING);
@@ -269,7 +269,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Long Polling".
+    /// `docs/client/02-connecting.md`, "Long Polling".
     async fn connecting_long_polling(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use std::time::Duration;
 
@@ -280,7 +280,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Server-Sent Events".
+    /// `docs/client/02-connecting.md`, "Server-Sent Events".
     async fn connecting_server_sent_events(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("localhost", "chat", |c| {
             c.with_transports(dxn_signalr_client::Transports::SERVER_SENT_EVENTS);
@@ -288,7 +288,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "HTTP versions".
+    /// `docs/client/02-connecting.md`, "HTTP versions".
     async fn connecting_http_versions(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("hub.example.com", "chat", |c| {
             c.with_http_version(dxn_signalr_client::HttpVersion::Http2);
@@ -296,7 +296,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Experimental HTTP/3".
+    /// `docs/client/02-connecting.md`, "Experimental HTTP/3".
     #[cfg(feature = "http3")]
     async fn connecting_experimental_http_3(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         // Requires the `http3` feature.
@@ -306,7 +306,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Proxies".
+    /// `docs/client/02-connecting.md`, "Proxies".
     async fn connecting_proxies(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("hub.example.com", "chat", |c| {
             // An explicit proxy instead of the system's; credentials are optional.
@@ -317,7 +317,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Proxy auto-config".
+    /// `docs/client/02-connecting.md`, "Proxy auto-config".
     #[cfg(dxn_pac)]
     async fn connecting_proxy_auto_config(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("hub.example.com", "chat", |c| {
@@ -326,7 +326,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Cookies".
+    /// `docs/client/02-connecting.md`, "Cookies".
     async fn connecting_cookies(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let jar = dxn_signalr_client::CookieJar::new();
         jar.set_cookie("https://hub.example.com/chat", "tenant=blue; Path=/");
@@ -337,7 +337,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Hub protocol".
+    /// `docs/client/02-connecting.md`, "Hub protocol".
     #[cfg(feature = "messagepack")]
     async fn connecting_hub_protocol(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::connect_with("localhost", "chat", |c| {
@@ -347,7 +347,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/02-connecting.md`, "Native runtime".
+    /// `docs/client/02-connecting.md`, "Native runtime".
     async fn connecting_native_runtime(runtime: &tokio::runtime::Runtime) -> Result<(), Box<dyn std::error::Error>> {
         // `runtime` is a tokio::runtime::Runtime that the application owns.
         let handle = runtime.handle().clone();
@@ -358,7 +358,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/03-calling-the-hub.md`, "Arguments".
+    /// `docs/client/03-calling-the-hub.md`, "Arguments".
     async fn calling_the_hub_arguments(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use serde::Serialize;
 
@@ -378,7 +378,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/03-calling-the-hub.md`, "Invoking".
+    /// `docs/client/03-calling-the-hub.md`, "Invoking".
     async fn calling_the_hub_invoking(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use serde::Deserialize;
 
@@ -397,7 +397,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/03-calling-the-hub.md`, "Sending".
+    /// `docs/client/03-calling-the-hub.md`, "Sending".
     async fn calling_the_hub_sending(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         client.send("Ping".to_string()).await?;
         client
@@ -408,7 +408,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/03-calling-the-hub.md`, "Invocation headers".
+    /// `docs/client/03-calling-the-hub.md`, "Invocation headers".
     async fn calling_the_hub_invocation_headers(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("localhost", "chat", |c| {
             c.with_invocation_headers(|_target| {
@@ -421,7 +421,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/03-calling-the-hub.md`, "Server streams".
+    /// `docs/client/03-calling-the-hub.md`, "Server streams".
     async fn calling_the_hub_server_streams(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use futures::StreamExt;
         use serde::Deserialize;
@@ -448,7 +448,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/03-calling-the-hub.md`, "Cancelling a stream".
+    /// `docs/client/03-calling-the-hub.md`, "Cancelling a stream".
     async fn calling_the_hub_cancelling_a_stream(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use futures::StreamExt;
 
@@ -458,7 +458,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/03-calling-the-hub.md`, "Client-to-server streams".
+    /// `docs/client/03-calling-the-hub.md`, "Client-to-server streams".
     async fn calling_the_hub_client_to_server_streams(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use futures::stream;
 
@@ -471,7 +471,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/03-calling-the-hub.md`, "Concurrency and clones".
+    /// `docs/client/03-calling-the-hub.md`, "Concurrency and clones".
     async fn calling_the_hub_concurrency_and_clones(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let mut a = client.clone();
         let mut b = client.clone();
@@ -482,7 +482,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/04-server-callbacks.md`, "Registering a callback".
+    /// `docs/client/04-server-callbacks.md`, "Registering a callback".
     async fn server_callbacks_registering_a_callback(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use dxn_signalr_client::CallbackHandler;
         use serde::Deserialize;
@@ -505,7 +505,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/04-server-callbacks.md`, "Asynchronous callbacks".
+    /// `docs/client/04-server-callbacks.md`, "Asynchronous callbacks".
     async fn server_callbacks_asynchronous_callbacks(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use dxn_signalr_client::CallbackHandler;
 
@@ -518,7 +518,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/04-server-callbacks.md`, "Typed callbacks".
+    /// `docs/client/04-server-callbacks.md`, "Typed callbacks".
     async fn server_callbacks_typed_callbacks(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use dxn_signalr_client::CallbackHandler;
 
@@ -528,7 +528,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/04-server-callbacks.md`, "Reading arguments".
+    /// `docs/client/04-server-callbacks.md`, "Reading arguments".
     async fn server_callbacks_reading_arguments(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let registration = client.register("PriceChanged".to_string(), |ctx| {
             let symbol: String = match ctx.argument(0) {
@@ -541,7 +541,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/04-server-callbacks.md`, "Client results".
+    /// `docs/client/04-server-callbacks.md`, "Client results".
     async fn server_callbacks_client_results(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use dxn_signalr_client::InvocationContext;
 
@@ -557,7 +557,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/04-server-callbacks.md`, "`InvocationContext`".
+    /// `docs/client/04-server-callbacks.md`, "`InvocationContext`".
     async fn server_callbacks_invocationcontext(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use dxn_signalr_client::InvocationContext;
 
@@ -575,7 +575,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/04-server-callbacks.md`, "Registrations do not keep a client alive".
+    /// `docs/client/04-server-callbacks.md`, "Registrations do not keep a client alive".
     async fn server_callbacks_registrations_do_not_keep_a_client_alive(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use dxn_signalr_client::CallbackHandler;
 
@@ -589,7 +589,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/05-hub-protocols.md`, "JSON".
+    /// `docs/client/05-hub-protocols.md`, "JSON".
     mod hub_protocols_json {
         use serde::{Deserialize, Serialize};
 
@@ -601,7 +601,7 @@ mod native {
         }
     }
 
-    /// `docs/06-connection-lifecycle.md`, "Building and starting".
+    /// `docs/client/06-connection-lifecycle.md`, "Building and starting".
     async fn connection_lifecycle_building_and_starting(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let mut client = dxn_signalr_client::SignalRClient::new("localhost", "chat", |c| {
             c.with_port(5000);
@@ -617,7 +617,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/06-connection-lifecycle.md`, "Lifecycle events".
+    /// `docs/client/06-connection-lifecycle.md`, "Lifecycle events".
     async fn connection_lifecycle_lifecycle_events(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let _reconnecting = client.on_reconnecting(|reason| eprintln!("reconnecting: {reason}"));
         let _reconnected = client.on_reconnected(|connection_id| {
@@ -630,7 +630,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/06-connection-lifecycle.md`, "Lifecycle events".
+    /// `docs/client/06-connection-lifecycle.md`, "Lifecycle events".
     async fn connection_lifecycle_lifecycle_events_2(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let weak = client.downgrade();
         let _restart = client.on_closed(move |error| {
@@ -648,7 +648,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/06-connection-lifecycle.md`, "Liveness".
+    /// `docs/client/06-connection-lifecycle.md`, "Liveness".
     async fn connection_lifecycle_liveness(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use std::time::Duration;
 
@@ -662,7 +662,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/06-connection-lifecycle.md`, "Pausing and resuming".
+    /// `docs/client/06-connection-lifecycle.md`, "Pausing and resuming".
     async fn connection_lifecycle_pausing_and_resuming(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         // Going to the background: end the transport, stop keep-alive and automatic reconnects.
         client.pause().await?;
@@ -673,7 +673,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/06-connection-lifecycle.md`, "App lifecycle integration".
+    /// `docs/client/06-connection-lifecycle.md`, "App lifecycle integration".
     mod connection_lifecycle_app_lifecycle_integration {
         /// Call from the platform's lifecycle notifications.
         async fn on_foreground_changed(
@@ -688,7 +688,7 @@ mod native {
         }
     }
 
-    /// `docs/07-reconnection.md`, "Automatic reconnection".
+    /// `docs/client/07-reconnection.md`, "Automatic reconnection".
     async fn reconnection_automatic_reconnection(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use std::sync::Arc;
         use dxn_signalr_client::{DefaultRetryPolicy, ReconnectionConfig, SignalRClient};
@@ -702,7 +702,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/07-reconnection.md`, "Built-in policies".
+    /// `docs/client/07-reconnection.md`, "Built-in policies".
     async fn reconnection_built_in_policies(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use std::{sync::Arc, time::Duration};
         use dxn_signalr_client::{ExponentialBackoffPolicy, ReconnectionConfig};
@@ -718,7 +718,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/07-reconnection.md`, "Custom policies".
+    /// `docs/client/07-reconnection.md`, "Custom policies".
     mod reconnection_custom_policies {
         use std::time::Duration;
         use dxn_signalr_client::{ErrorKind, ReconnectionPolicy, RetryContext};
@@ -736,7 +736,7 @@ mod native {
         }
     }
 
-    /// `docs/07-reconnection.md`, "Manual reconnection".
+    /// `docs/client/07-reconnection.md`, "Manual reconnection".
     async fn reconnection_manual_reconnection(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use std::sync::Arc;
         use dxn_signalr_client::{
@@ -771,7 +771,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/07-reconnection.md`, "Stateful reconnect".
+    /// `docs/client/07-reconnection.md`, "Stateful reconnect".
     async fn reconnection_stateful_reconnect(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use std::sync::Arc;
         use dxn_signalr_client::{DefaultRetryPolicy, ReconnectionConfig, SignalRClient, StatefulReconnectConfig};
@@ -787,7 +787,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/08-tls.md`, "Verifiers".
+    /// `docs/client/08-tls.md`, "Verifiers".
     #[cfg(feature = "tls-webpki-roots")]
     async fn tls_verifiers(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::connect_with("api.example.com", "hub", |c| {
@@ -797,7 +797,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/08-tls.md`, "Private certificate authorities".
+    /// `docs/client/08-tls.md`, "Private certificate authorities".
     async fn tls_private_certificate_authorities(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let ca = std::fs::read("certs/internal-ca.pem")?;
         let client = dxn_signalr_client::SignalRClient::connect_with("internal.example.com", "hub", move |c| {
@@ -807,7 +807,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/08-tls.md`, "Client certificates".
+    /// `docs/client/08-tls.md`, "Client certificates".
     async fn tls_client_certificates(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let chain = std::fs::read("certs/client.pem")?; // the certificate, then any intermediates
         let key = std::fs::read("certs/client.key")?; // its private key
@@ -818,7 +818,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/08-tls.md`, "Adjusting the rustls configuration".
+    /// `docs/client/08-tls.md`, "Adjusting the rustls configuration".
     #[cfg(dxn_tls)]
     async fn tls_adjusting_the_rustls_configuration(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         let client = dxn_signalr_client::SignalRClient::new("internal.example.com", "hub", |c| {
@@ -830,7 +830,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/09-platforms.md`, "Native runtime ownership".
+    /// `docs/client/09-platforms.md`, "Native runtime ownership".
     fn platforms_native_runtime_ownership(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         use futures::executor::block_on;
         use dxn_signalr_client::SignalRClient;
@@ -852,7 +852,7 @@ mod native {
         Ok(())
     }
 
-    /// `docs/11-errors-and-logging.md`, "Handling errors".
+    /// `docs/client/11-errors-and-logging.md`, "Handling errors".
     mod errors_and_logging_handling_errors {
         use std::time::Duration;
 
@@ -896,7 +896,7 @@ mod native {
         }
     }
 
-    /// `docs/11-errors-and-logging.md`, "Logging".
+    /// `docs/client/11-errors-and-logging.md`, "Logging".
     fn errors_and_logging_logging(mut client: SignalRClient) -> Result<(), Box<dyn std::error::Error>> {
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("dxn_signalr_client=info"))
             .init();
@@ -907,7 +907,7 @@ mod native {
 #[cfg(target_arch = "wasm32")]
 #[rustfmt::skip]
 mod browser {
-    /// `docs/01-getting-started.md`, "A first browser client".
+    /// `docs/client/01-getting-started.md`, "A first browser client".
     mod getting_started_a_first_browser_client {
         use dxn_signalr_client::SignalRClient;
         use wasm_bindgen::prelude::*;
@@ -937,8 +937,8 @@ mod browser {
     }
 }
 
-/// Every ```` ```rust ```` block of `README.md` and `docs/*.md`, with its lines trimmed and blank
-/// lines dropped, appears as consecutive lines of this file.
+/// Every ```` ```rust ```` block of `README.md`, top-level `docs/*.md`, and `docs/client/*.md`,
+/// with its lines trimmed and blank lines dropped, appears as consecutive lines of this file.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn documentation_examples_match_their_compiled_copies() {
@@ -951,25 +951,46 @@ fn documentation_examples_match_their_compiled_copies() {
         format!("\n{}\n", lines.join("\n"))
     }
 
+    fn collect_markdown(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", dir.display()))
+            .map(|entry| entry.expect("dir entry").path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                collect_markdown(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "md") {
+                out.push(path);
+            }
+        }
+    }
+
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("crates/")
         .parent()
         .expect("repository root");
+    let docs_root = root.join("docs");
     let mut documents = vec![root.join("README.md")];
-    let mut chapters: Vec<_> = std::fs::read_dir(root.join("docs"))
+
+    let mut top_entries: Vec<_> = std::fs::read_dir(&docs_root)
         .expect("docs/")
         .map(|entry| entry.expect("docs/ entry").path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
-        // Server chapters are compiled and checked by `tests/rust-test-server/tests/documentation_examples.rs`.
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_none_or(|name| name != "16-server.md")
-        })
         .collect();
-    chapters.sort();
-    documents.extend(chapters);
+    top_entries.sort();
+    for path in top_entries {
+        if path.is_dir() {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            // `docs/server/` is verified by `tests/rust-test-server/tests/documentation_examples.rs`;
+            // `docs/cloudflare/` is verified by `crates/dxn-signalr-cloudflare/tests/documentation_examples.rs`.
+            if name != "server" && name != "cloudflare" {
+                collect_markdown(&path, &mut documents);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "md") {
+            documents.push(path);
+        }
+    }
 
     let copies = normalized(include_str!("documentation_examples.rs"));
     let mut checked = 0;

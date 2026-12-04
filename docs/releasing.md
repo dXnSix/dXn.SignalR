@@ -160,7 +160,7 @@ The push uses the owner's credentials, which the `DefaultProtection` branch rule
 A push to `master` runs only `quality / rustfmt`, `quality / clippy` and
 `quality / unit-contract (<protocol>)`; the full Quality matrices and the End-to-end workflow run
 on pull requests (End-to-end also on manual dispatch), and release pull requests run only
-`quality / rustfmt` and `quality / clippy`. See [CI checks](14-testing.md#ci-checks).
+`quality / rustfmt` and `quality / clippy`. See [CI checks](testing.md#ci-checks).
 
 ## Checking a release
 

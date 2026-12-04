@@ -1,6 +1,6 @@
 # Callbacks
 
-Full chapter: [Server-to-client calls](../../../../docs/04-server-callbacks.md).
+Full chapter: [Server-to-client calls](../../../../docs/client/04-server-callbacks.md).
 
 ## Register and unregister
 

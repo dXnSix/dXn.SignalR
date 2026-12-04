@@ -35,10 +35,10 @@ Axum service, or a test.
 | **HTTP as the official clients send it** | The official `User-Agent`, request headers (`with_header`), invocation headers such as W3C `traceparent` (`with_invocation_headers`), a cookie jar for load-balancer affinity (`with_cookie_jar`, native), a hook for every request (`with_request_hook`, native), HTTP/2 as the .NET client negotiates it (`with_http_version`, native), experimental HTTP/3 (`http3` feature), and a connect bound (`with_connect_timeout`, 120 s as .NET). |
 | **Proxies** | Native clients use the system proxy by default: the environment variables, WinHTTP, CFNetwork or Android's `ProxySelector`, including auto-config scripts. Explicit HTTP, HTTPS and SOCKS4/5 proxies (`with_proxy`), PAC files (`with_proxy_auto_config`) and `without_proxy()` override it. |
 | **Native TLS with rustls** | No OpenSSL. The platform trust store or bundled roots, `ring` or `aws-lc-rs`, per-connection private CAs, client certificates (`with_client_certificate`), and a hook into the rustls configuration (`with_tls_config_hook`). |
-| **Rust SignalR server (`dxn-signalr-server-tokio`)** | Full ASP.NET Core SignalR server parity over Axum/Hyper: `#[hub]`/`#[hub_client]` macros and macro-free `HubBuilder`, WebSockets (HTTP/1.1 + HTTP/2 RFC 8441), SSE, Long Polling, Stateful Reconnect, `/refresh`, hub filters, streaming, and client results ([SignalR server](docs/16-server.md)). |
-| **Cloudflare Durable Objects (`dxn-signalr-cloudflare`)** | SQLite-backed Durable Objects with WebSocket Hibernation, zero-wake JSON ping auto-response, MessagePack ping fast path, multiplexed alarms, and multi-shard global fan-out ([Cloudflare Durable Objects](docs/17-cloudflare-durable-objects.md)). |
+| **Rust SignalR server (`dxn-signalr-server-tokio`)** | Full ASP.NET Core SignalR server parity over Axum/Hyper: `#[hub]`/`#[hub_client]` macros and macro-free `HubBuilder`, WebSockets (HTTP/1.1 + HTTP/2 RFC 8441), SSE, Long Polling, Stateful Reconnect, `/refresh`, hub filters, streaming, and client results ([SignalR server](docs/server/README.md)). |
+| **Cloudflare Durable Objects (`dxn-signalr-cloudflare`)** | SQLite-backed Durable Objects with WebSocket Hibernation, zero-wake JSON ping auto-response, MessagePack ping fast path, multiplexed alarms, and multi-shard global fan-out ([Cloudflare Durable Objects](docs/cloudflare/README.md)). |
 | **Any executor, any browser thread** | Each native connection runs on its own Tokio runtime, so its futures can be awaited from any executor. The browser transport is event-driven, so it runs on the main thread, in Web Workers and in multithreaded (atomics) builds. |
-| **Fast** | Measured against the official .NET client in the same run: server streams run at 1.5–2.6× its throughput and fan-in at about 1.4×, while invoke latency and send throughput are on par ([measured performance](docs/13-architecture.md#measured-performance)). |
+| **Fast** | Measured against the official .NET client in the same run: server streams run at 1.5–2.6× its throughput and fan-in at about 1.4×, while invoke latency and send throughput are on par ([measured performance](docs/architecture.md#measured-performance)). |
 
 ## Platform support
 
@@ -52,7 +52,7 @@ Axum service, or a test.
 | WASI and other `wasm32` targets | Not supported (compile error) |
 
 The transports are WebSockets, Server-Sent Events and Long Polling, as in the official clients. See
-[Platforms](docs/09-platforms.md) and [Limitations](docs/12-limitations.md).
+[Platforms](docs/client/09-platforms.md) and [Limitations](docs/client/12-limitations.md).
 
 - **Rust:** edition 2021, MSRV **1.97**.
 - **Server:** ASP.NET Core SignalR; stateful reconnect needs ASP.NET Core 8 or later.
@@ -176,7 +176,7 @@ match client.invoke::<i32>("Total".to_string()).await {
 ```
 
 Version 0.2 replaced the `String` errors of 0.1; see
-[migrating from `String` errors](docs/11-errors-and-logging.md#migrating-from-string-errors).
+[migrating from `String` errors](docs/client/11-errors-and-logging.md#migrating-from-string-errors).
 
 ### Reconnect and replay
 
@@ -225,16 +225,37 @@ client.start().await?;
 
 ## Documentation
 
-The API reference is the crate's rustdoc (`cargo doc --open`): an overview, the Cargo features,
-and compiled examples. The [guide](docs/README.md) covers the whole API in chapters:
-[getting started](docs/01-getting-started.md), [connecting](docs/02-connecting.md),
-[calling the hub](docs/03-calling-the-hub.md), [server-to-client calls](docs/04-server-callbacks.md),
-[hub protocols](docs/05-hub-protocols.md), [connection lifecycle](docs/06-connection-lifecycle.md),
-[reconnection](docs/07-reconnection.md), [TLS](docs/08-tls.md), [platforms](docs/09-platforms.md),
-[server setup](docs/10-server-setup.md), [errors and logging](docs/11-errors-and-logging.md),
-[limitations](docs/12-limitations.md), [architecture](docs/13-architecture.md),
-[testing and CI](docs/14-testing.md), [SignalR server](docs/16-server.md), and
-[Cloudflare Workers and Durable Objects](docs/17-cloudflare-durable-objects.md).
+The API reference is the workspace's rustdoc (`cargo doc --workspace --all-features --open`). The
+[documentation index](docs/README.md) is organized into four parts:
+
+- **Shared / Workspace:** [Architecture](docs/architecture.md),
+  [Testing and CI](docs/testing.md), and [Releasing](docs/releasing.md).
+- **Client (`dxn-signalr-client`):** [Client overview](docs/client/README.md) —
+  [getting started](docs/client/01-getting-started.md), [connecting](docs/client/02-connecting.md),
+  [calling the hub](docs/client/03-calling-the-hub.md),
+  [server-to-client calls](docs/client/04-server-callbacks.md),
+  [hub protocols](docs/client/05-hub-protocols.md),
+  [connection lifecycle](docs/client/06-connection-lifecycle.md),
+  [reconnection](docs/client/07-reconnection.md), [TLS](docs/client/08-tls.md),
+  [platforms](docs/client/09-platforms.md), [server setup](docs/client/10-server-setup.md),
+  [errors and logging](docs/client/11-errors-and-logging.md), and
+  [limitations](docs/client/12-limitations.md).
+- **Server (`dxn-signalr-server` & `dxn-signalr-server-tokio`):**
+  [Server overview](docs/server/README.md) —
+  [getting started](docs/server/01-getting-started.md),
+  [hubs and dispatch](docs/server/02-hubs-and-dispatch.md),
+  [macros and typed clients](docs/server/03-macros-and-typed-clients.md),
+  [streaming and client results](docs/server/04-streaming-and-client-results.md),
+  [filters and authorization](docs/server/05-filters-and-authorization.md),
+  [transports and Tokio host](docs/server/06-transports-and-tokio-host.md), and
+  [Sans-I/O and parity](docs/server/07-sans-io-and-parity.md).
+- **Cloudflare Durable Objects (`dxn-signalr-cloudflare`):**
+  [Cloudflare overview](docs/cloudflare/README.md) —
+  [getting started](docs/cloudflare/01-getting-started.md),
+  [hibernation and storage](docs/cloudflare/02-hibernation-and-storage.md),
+  [ping, streaming, and client results](docs/cloudflare/03-ping-streaming-and-client-results.md),
+  [sharding and `HubContext`](docs/cloudflare/04-sharding-and-hub-context.md), and
+  [testing and deployment](docs/cloudflare/05-testing-and-deployment.md).
 
 ## Development prerequisites (Windows)
 

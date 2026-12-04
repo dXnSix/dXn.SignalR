@@ -52,7 +52,7 @@ DXN_SIGNALR_E2E_TARGETS=chromium,firefox,webkit dotnet test dotnet/dXn.SignalR.E
 | `DXN_SIGNALR_E2E_TRANSPORTS` | `websockets`, `long-polling`, `server-sent-events`, or `all` | `websockets` |
 | `DXN_SIGNALR_SOAK_SECONDS` | how long `soak-chaos` runs | `120` |
 
-Prerequisites are the .NET SDK pinned in `global.json`, the Aspire CLI, Rust 1.97.0, and per target: the `wasm32-unknown-unknown` target plus Node 24 with Playwright browsers for browser cells, the Android SDK with an NDK and an x86_64 emulator for Android, and Xcode with a simulator runtime for iOS. The repository's `docs/14-testing.md` has the exact commands and every scenario's rationale.
+Prerequisites are the .NET SDK pinned in `global.json`, the Aspire CLI, Rust 1.97.0, and per target: the `wasm32-unknown-unknown` target plus Node 24 with Playwright browsers for browser cells, the Android SDK with an NDK and an x86_64 emulator for Android, and Xcode with a simulator runtime for iOS. The repository's `docs/testing.md` has the exact commands and every scenario's rationale.
 
 The service under test, `dotnet/dXn.SignalR.TestService`, is a useful reference for what a hub looks like for each client feature.
 

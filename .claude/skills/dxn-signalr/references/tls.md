@@ -1,6 +1,6 @@
 # TLS
 
-Full chapter: [TLS](../../../../docs/08-tls.md). Native only; browsers use the browser's TLS and
+Full chapter: [TLS](../../../../docs/client/08-tls.md). Native only; browsers use the browser's TLS and
 have none of these options.
 
 ## Model

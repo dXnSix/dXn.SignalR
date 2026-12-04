@@ -1,6 +1,6 @@
 # Calls and streams
 
-Full chapter: [Calling the hub](../../../../docs/03-calling-the-hub.md).
+Full chapter: [Calling the hub](../../../../docs/client/03-calling-the-hub.md).
 
 ## Surface
 
