@@ -30,10 +30,32 @@ git_tag_enable = true
 git_release_enable = true
 changelog_update = true
 changelog_path = "CHANGELOG.md"
-changelog_include = ["dxn-signalr-protocol"]
+changelog_include = [
+  "dxn-signalr-protocol",
+  "dxn-signalr-macros",
+  "dxn-signalr-server",
+  "dxn-signalr-server-tokio",
+  "dxn-signalr-cloudflare",
+]
 
 [[package]]
 name = "dxn-signalr-protocol"
+version_group = "dxn-signalr"
+
+[[package]]
+name = "dxn-signalr-macros"
+version_group = "dxn-signalr"
+
+[[package]]
+name = "dxn-signalr-server"
+version_group = "dxn-signalr"
+
+[[package]]
+name = "dxn-signalr-server-tokio"
+version_group = "dxn-signalr"
+
+[[package]]
+name = "dxn-signalr-cloudflare"
 version_group = "dxn-signalr"
 
 [changelog]

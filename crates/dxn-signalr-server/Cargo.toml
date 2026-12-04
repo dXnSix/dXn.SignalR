@@ -1,0 +1,38 @@
+[package]
+name = "dxn-signalr-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Runtime-agnostic ASP.NET Core SignalR server core (Sans-I/O state machine, hubs, filters, streaming, client results, stateful reconnect, and lifetime managers)."
+license.workspace = true
+publish = false
+repository.workspace = true
+homepage.workspace = true
+keywords = ["signalr", "rust", "server", "hub", "websockets"]
+categories = ["network-programming", "web-programming", "asynchronous"]
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = ["macros"]
+macros = ["dep:dxn-signalr-macros"]
+messagepack = ["dxn-signalr-protocol/messagepack"]
+test-support = []
+
+[dependencies]
+dxn-signalr-protocol = { path = "../dxn-signalr-protocol" }
+dxn-signalr-macros = { path = "../dxn-signalr-macros", optional = true }
+bytes = "1.7"
+futures-channel = "0.3"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+log = "0.4.29"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.149", features = ["raw_value"] }
+thiserror = "2.0.17"
+
+[dev-dependencies]
+dxn-signalr-server = { path = ".", features = ["test-support"] }
+futures-executor = "0.3"

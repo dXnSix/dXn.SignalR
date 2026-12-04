@@ -1,0 +1,47 @@
+[package]
+name = "dxn-signalr-server-tokio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Native Tokio/Hyper/Axum HTTP Connections and SignalR transports host (WebSockets, Server-Sent Events, Long Polling, Negotiate, Auth Refresh, and Stateful Reconnect)."
+license.workspace = true
+publish = false
+repository.workspace = true
+homepage.workspace = true
+keywords = ["signalr", "rust", "server", "tokio", "axum"]
+categories = ["network-programming", "web-programming", "asynchronous"]
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = ["axum"]
+axum = ["dep:axum"]
+messagepack = ["dxn-signalr-protocol/messagepack", "dxn-signalr-server/messagepack"]
+
+[dependencies]
+dxn-signalr-protocol = { path = "../dxn-signalr-protocol" }
+dxn-signalr-server = { path = "../dxn-signalr-server" }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "http2", "query", "ws"], optional = true }
+base64 = "0.22.1"
+bytes = "1.7"
+futures-channel = "0.3"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+getrandom = "0.3"
+http = { version = "1.4.0", default-features = false, features = ["std"] }
+http-body-util = "0.1.3"
+hyper = { version = "1.11", default-features = false, features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
+log = "0.4.29"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.149", features = ["raw_value"] }
+thiserror = "2.0.17"
+tokio = { version = "1.49.0", default-features = false, features = ["rt", "net", "time", "sync", "io-util"] }
+tokio-websockets = { version = "0.13.3", default-features = false, features = ["sha1_smol", "fastrand", "server"] }
+
+[dev-dependencies]
+dxn-signalr-client = { path = "../dxn-signalr-client" }
+dxn-signalr-server = { path = "../dxn-signalr-server", features = ["test-support"] }
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "time", "io-util"] }

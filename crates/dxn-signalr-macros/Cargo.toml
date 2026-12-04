@@ -1,0 +1,21 @@
+[package]
+name = "dxn-signalr-macros"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Procedural macros (#[hub], #[hub_method], #[hub_client]) for dxn-signalr-server."
+license.workspace = true
+publish = false
+repository.workspace = true
+homepage.workspace = true
+keywords = ["signalr", "rust", "macros", "proc-macro", "server"]
+categories = ["network-programming", "web-programming"]
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }

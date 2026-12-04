@@ -3,6 +3,10 @@ resolver = "2"
 members = [
     "crates/dxn-signalr-protocol",
     "crates/dxn-signalr-client",
+    "crates/dxn-signalr-macros",
+    "crates/dxn-signalr-server",
+    "crates/dxn-signalr-server-tokio",
+    "crates/dxn-signalr-cloudflare",
 ]
 exclude = [
     "tests/wasm-fixture",

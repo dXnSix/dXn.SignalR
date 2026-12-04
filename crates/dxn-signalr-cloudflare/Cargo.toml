@@ -1,0 +1,33 @@
+[package]
+name = "dxn-signalr-cloudflare"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Cloudflare Workers and Durable Objects adapter for dxn-signalr-server (WebSocket hibernation, SQLite groups/timers, and multi-shard fan-out)."
+license.workspace = true
+publish = false
+repository.workspace = true
+homepage.workspace = true
+keywords = ["signalr", "rust", "cloudflare", "workers", "durable-objects"]
+categories = ["network-programming", "web-programming", "wasm"]
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = []
+messagepack = ["dxn-signalr-protocol/messagepack", "dxn-signalr-server/messagepack"]
+
+[dependencies]
+dxn-signalr-protocol = { path = "../dxn-signalr-protocol" }
+dxn-signalr-server = { path = "../dxn-signalr-server" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.149", features = ["raw_value"] }
+thiserror = "2.0.17"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker = { version = "0.5", default-features = false }
+
+[dev-dependencies]
+dxn-signalr-server = { path = "../dxn-signalr-server", features = ["test-support"] }
