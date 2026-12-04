@@ -47,12 +47,12 @@ pub use dxn_signalr_protocol as protocol;
 
 pub use activity::{HubActivityEvent, HubActivityObserver};
 pub use auth::{
-    AuthenticationRefreshCallback, AuthenticationRefreshContext, AuthenticationRefreshedCallback,
-    AuthorizationMetadata, AuthorizationPolicyProvider, AuthorizationRequirement, AuthorizePolicy,
-    Claim, ClaimRequirement, ClaimsIdentity, ClaimsPrincipal, DefaultHubAuthorizationService,
-    DefaultUserIdProvider, DenyAnonymousRequirement, HubAuthorizationService,
-    HubInvocationResource, IdentityKind, UserIdProvider, CLAIM_NAME, CLAIM_NAME_IDENTIFIER,
-    CLAIM_ROLE, CLAIM_UPN, DEFAULT_ISSUER,
+    validate_authentication_refresh, AuthenticationRefreshCallback, AuthenticationRefreshContext,
+    AuthenticationRefreshedCallback, AuthorizationMetadata, AuthorizationPolicyProvider,
+    AuthorizationRequirement, AuthorizePolicy, Claim, ClaimRequirement, ClaimsIdentity,
+    ClaimsPrincipal, DefaultHubAuthorizationService, DefaultUserIdProvider,
+    DenyAnonymousRequirement, HubAuthorizationService, HubInvocationResource, IdentityKind,
+    UserIdProvider, CLAIM_NAME, CLAIM_NAME_IDENTIFIER, CLAIM_ROLE, CLAIM_UPN, DEFAULT_ISSUER,
 };
 pub use client_results::ClientResultsManager;
 pub use clients::{

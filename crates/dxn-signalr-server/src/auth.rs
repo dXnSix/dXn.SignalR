@@ -494,3 +494,61 @@ pub type AuthenticationRefreshCallback = Arc<
 /// Callback invoked after a connection's principal has been updated.
 pub type AuthenticationRefreshedCallback =
     Arc<dyn Fn(ClaimsPrincipal) -> BoxFuture<'static, Result<(), ServerError>> + Send + Sync>;
+
+fn stable_identity_key(user: &ClaimsPrincipal) -> Option<(String, String)> {
+    for claim_type in ["sub", CLAIM_NAME_IDENTIFIER, CLAIM_UPN] {
+        if let Some(claim) = user.find_first(claim_type) {
+            return Some((claim.issuer.clone(), claim.value.clone()));
+        }
+    }
+    None
+}
+
+/// Evaluates ASP.NET Core SignalR's default authentication-refresh user-binding policy:
+///
+/// 1. If `user_id_provider` returns a non-`None` identifier for the current connection or candidate
+///    principal, both identifiers must be equal (allowing other claims to change when the user
+///    identifier remains stable, and rejecting user-identifier changes before publication).
+/// 2. If `user_id_provider` returns `None` for both, falls back to standard identity claim
+///    comparison (`sub`, `NameIdentifier`, `UPN` with matching issuer).
+/// 3. Distinct anonymous (unauthenticated) principals are permitted; authenticated principals
+///    lacking any stable identity claim are rejected.
+pub fn validate_authentication_refresh(
+    connection: &HubConnectionContext,
+    new_user: &ClaimsPrincipal,
+    user_id_provider: &dyn UserIdProvider,
+) -> bool {
+    let current_user = connection.user();
+    let current_uid = connection
+        .user_identifier()
+        .or_else(|| user_id_provider.get_user_id(connection));
+
+    // Evaluate candidate user ID against a temporary view of the connection context.
+    let probe = HubConnectionContext::new(
+        connection.connection_id(),
+        connection.sink().clone(),
+        connection.options().clone(),
+    );
+    probe.set_user(new_user.clone());
+    let new_uid = user_id_provider.get_user_id(&probe);
+
+    if current_uid.is_some() || new_uid.is_some() {
+        return current_uid == new_uid;
+    }
+
+    if !current_user.is_authenticated() && !new_user.is_authenticated() {
+        return true;
+    }
+
+    if current_user.is_windows() || new_user.is_windows() {
+        return false;
+    }
+
+    match (
+        stable_identity_key(&current_user),
+        stable_identity_key(new_user),
+    ) {
+        (Some(cur), Some(next)) => cur == next,
+        _ => false,
+    }
+}

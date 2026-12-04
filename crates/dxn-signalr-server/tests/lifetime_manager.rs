@@ -209,11 +209,13 @@ pub mod default_manager {
     fn send_connections_async_does_not_inspect_large_target_lists_when_there_are_no_connections() {
         block_on(async {
             let manager = DefaultHubLifetimeManager::new();
+            assert!(manager.connections().is_empty());
             let targets: Vec<String> = (0..10_000).map(|i| format!("conn-{i}")).collect();
             manager
                 .send_connections(&targets, "Hello", &[EncodedArg::from("World")])
                 .await
                 .unwrap();
+            assert!(manager.connections().is_empty());
         });
     }
 
