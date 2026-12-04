@@ -1,0 +1,15 @@
+name = "dxn-signalr-ex-04-multi-shard-coordinator"
+main = "build/worker/shim.mjs"
+compatibility_date = "2025-05-01"
+
+[[durable_objects.bindings]]
+name = "SIGNALR_HUB"
+class_name = "SignalRHubDO"
+
+[[durable_objects.bindings]]
+name = "SIGNALR_COORDINATOR"
+class_name = "SignalRCoordinatorDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalRHubDO", "SignalRCoordinatorDO"]

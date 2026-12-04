@@ -1,0 +1,11 @@
+name = "dxn-signalr-ex-06-do-signalr-client-bridge"
+main = "build/worker/shim.mjs"
+compatibility_date = "2025-05-01"
+
+[[durable_objects.bindings]]
+name = "SIGNALR_HUB"
+class_name = "BridgeHubDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BridgeHubDO"]

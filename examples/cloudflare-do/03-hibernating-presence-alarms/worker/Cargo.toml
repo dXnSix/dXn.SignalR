@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "cf-do-03-presence-alarms-worker"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+description = "Hibernation-first presence hub with zero-wake edge pings and multiplexed DO alarms."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+dxn-signalr-cloudflare = { path = "../../../../crates/dxn-signalr-cloudflare" }
+dxn-signalr-protocol = { path = "../../../../crates/dxn-signalr-protocol" }
+dxn-signalr-server = { path = "../../../../crates/dxn-signalr-server" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.149", features = ["raw_value"] }
+worker = { version = "0.9", default-features = false }
