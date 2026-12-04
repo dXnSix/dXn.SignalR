@@ -1,13 +1,13 @@
 # Example 01: Single-Shard Cloudflare Durable Object Chat
 
-Minimal production single-shard `SignalRHubDO` powered by `dxn-signalr-cloudflare` and Rust `worker`, with a live interactive web console served from the Worker origin and an always-running Rust `dxn-signalr-client` companion.
+Minimal production single-shard `SignalRHubDO` powered by `dxn-signalr-cloudflare` and Rust `worker`, paired with a dedicated Rust `dxn-signalr-client` interactive web console (`signalr-client-demo`) on its own Aspire HTTP endpoint.
 
 ## What this demonstrates
 
-- **Stateless Edge Worker (`EdgeWorkerRouter`)**: handles CORS preflight and `POST /hubs/chat/negotiate` with HMAC-SHA256 signed `connectionToken` without waking any Durable Object, advertising WebSockets only.
+- **Pure Cloudflare DO Backend (`cf-single-do-chat`)**: stateless `EdgeWorkerRouter` handling CORS preflight, `GET /` JSON metadata, `GET /health`, and WebSockets-only `POST /hubs/chat/negotiate` with HMAC-SHA256 signed `connectionToken` (zero DO wake, zero static asset bundling).
 - **SQLite-backed `SignalRHubDO`**: declared with `new_sqlite_classes = ["SignalRHubDO"]` and immutable `cid:` / `uid:` WebSocket tags via `build_immutable_tags`.
 - **Zero-wake ping handling**: edge JSON ping auto-response (`{"type":6}\x1e`) plus zero-allocation MessagePack `[0x02, 0x91, 0x06]` fast-path.
-- **Mixed-protocol fan-out**: browser (`@microsoft/signalr` JSON or MessagePack) and Rust (`dxn-signalr-client` JSON + MessagePack) peers connected to the same Durable Object broadcast to each other seamlessly.
+- **Mixed-protocol fan-out driven by Rust `dxn-signalr-client`**: switch the primary Rust client live between JSON and MessagePack while chatting with the live Rust `bob-msgpack` peer on the same Durable Object.
 
 ## Run with Aspire
 
@@ -16,14 +16,14 @@ cd examples/cloudflare-do/01-single-do-chat
 aspire run
 ```
 
-Aspire provisions `worker-build 0.9.0` (if needed), builds the Worker WASM bundle, stages `web/` plus local `@microsoft/signalr` and `@microsoft/signalr-protocol-msgpack` bundles into `artifacts-temp/wrangler-assets/01-single-do-chat/`, starts `wrangler dev --local --assets` on a dynamic port, waits for `GET /health`, and launches the always-running Rust `signalr-client-demo` companion (pass `--once` to run only the startup verification).
+Aspire builds and starts the pure Cloudflare DO backend (`cf-single-do-chat`, `GET /` returns JSON info), then builds and launches the interactive Rust client UI (`signalr-client-demo` on its own `http://localhost:<port>` endpoint; pass `--once` to run only the startup verification).
 
 ### Try the interactive UI
 
-1. Open the **`cf-single-do-chat`** endpoint URL from the Aspire Dashboard (`GET /`).
-2. Switch between **JSON** and **MessagePack** in the Hub Protocol selector and reconnect to verify cross-protocol fan-out.
-3. Send a chat message — the live Rust `bob-msgpack` companion client replies in real time, and periodic Rust heartbeats appear automatically.
-4. Click **Send Edge Ping** to send a raw `{"type":6}\x1e` SignalR ping frame and observe Cloudflare's zero-wake edge auto-response RTT, or click **Inspect WhoAmI & DO** to view immutable `cid:` tags and live WebSocket counts.
+1. In the Aspire Dashboard, click the **`signalr-client-demo`** HTTP endpoint URL (`GET /`) to open the interactive console powered by Rust `dxn-signalr-client` (while `cf-single-do-chat` stays a pure JSON/SignalR DO backend).
+2. Switch between **JSON** and **MessagePack** in the protocol selector and reconnect to verify live cross-protocol fan-out via Rust `dxn-signalr-client`.
+3. Send a chat message — the live Rust `bob-msgpack` peer replies in real time over MessagePack and SSE `/events` streams updates to the browser.
+4. Click **Send Edge Ping** to measure a raw `{"type":6}\x1e` zero-wake edge auto-response RTT, or invoke **Echo** and **Inspect WhoAmI & DO** to view immutable `cid:` tags and live WebSocket counts.
 
 ## Deploy to Cloudflare
 

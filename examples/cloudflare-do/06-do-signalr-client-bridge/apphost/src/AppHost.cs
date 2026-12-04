@@ -1,10 +1,10 @@
 // Aspire AppHost for Example 06: SignalR Client Inside a Cloudflare Durable Object Bridge.
 // Orchestrates:
 // 1. Upstream native Rust Tokio SignalR server (`upstream-server/`) on a dynamic HTTP port.
-// 2. Cloudflare Worker + SQLite Durable Object (`worker/`) with interactive frontend staged
-//    into artifacts-temp/wrangler-assets/ connecting outbound as a SignalR client to upstream.
-// 3. Always-running Rust client driver (`client/`) streaming live upstream quotes & monitoring
-//    downstream bridged EdgeQuote fan-out.
+// 2. Pure Cloudflare Worker + SQLite Durable Object bridge (`cf-do-signalr-bridge`) connecting
+//    outbound as a SignalR client to upstream (no static assets).
+// 3. Interactive Rust `dxn-signalr-client` UI (`signalr-client-demo`) on its own Aspire HTTP
+//    endpoint (`CLIENT_PORT`).
 
 IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
 
@@ -12,7 +12,6 @@ string exampleDir = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, ".."
 string repoRoot = FindRepositoryRoot(exampleDir);
 string upstreamManifest = Path.Combine(exampleDir, "upstream-server", "Cargo.toml");
 string workerDir = Path.Combine(exampleDir, "worker");
-string webDir = Path.Combine(exampleDir, "web");
 string clientManifest = Path.Combine(exampleDir, "client", "Cargo.toml");
 
 // 1. Upstream Rust Tokio SignalR Server (`upstream-server/`).
@@ -40,7 +39,7 @@ IResourceBuilder<ExecutableResource> upstreamServer = builder
 
 EndpointReference upstreamHttp = upstreamServer.GetEndpoint("http");
 
-// 2. Cloudflare Worker + Durable Object Bridge (`worker/`).
+// 2. Pure Cloudflare Worker + Durable Object Bridge (`worker/`).
 const string WorkerBuildVersion = "0.9.0";
 string workerBuildRoot = Path.Combine(repoRoot, "artifacts-temp", "tools", "worker-build", WorkerBuildVersion);
 string workerBuildBinDir = Path.Combine(workerBuildRoot, "bin");
@@ -87,8 +86,6 @@ string workerPath = string.IsNullOrEmpty(existingPath)
   : $"{workerBuildBinDir}{Path.PathSeparator}{existingPath}";
 
 string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wr", "06");
-string assetsStageDir = Path.Combine(repoRoot, "artifacts-temp", "wa", "06");
-Directory.CreateDirectory(assetsStageDir);
 
 IResourceBuilder<ExecutableResource> worker = builder
   .AddExecutable("cf-do-signalr-bridge", "node", workerDir)
@@ -104,12 +101,6 @@ if(toolsNodeInstall is not null)
   worker.WaitForCompletion(toolsNodeInstall);
 }
 
-builder.Eventing.Subscribe<BeforeResourceStartedEvent>(worker.Resource, (_, _) =>
-{
-  StageWebAssets(webDir, toolsNodeDir, assetsStageDir);
-  return Task.CompletedTask;
-});
-
 EndpointReference workerHttp = worker.GetEndpoint("http");
 worker.WithArgs(context =>
 {
@@ -117,8 +108,6 @@ worker.WithArgs(context =>
   context.Args.Add("dev");
   context.Args.Add("--config");
   context.Args.Add(Path.Combine(workerDir, "wrangler.toml"));
-  context.Args.Add("--assets");
-  context.Args.Add(assetsStageDir);
   context.Args.Add("--local");
   context.Args.Add("--ip");
   context.Args.Add("127.0.0.1");
@@ -130,7 +119,7 @@ worker.WithArgs(context =>
   context.Args.Add(ReferenceExpression.Create($"UPSTREAM_SIGNALR_URL:{upstreamHttp}"));
 });
 
-// 3. Companion Live Driver (`client/`).
+// 3. Interactive Rust `dxn-signalr-client` UI (`client/`).
 string clientBinary = Path.Combine(
   nativeTargetDir,
   "debug",
@@ -150,6 +139,9 @@ IResourceBuilder<ExecutableResource> clientBuild = builder
 
 builder
   .AddExecutable("signalr-client-demo", clientBinary, exampleDir)
+  .WithHttpEndpoint(name: "http", env: "CLIENT_PORT")
+  .WithHttpHealthCheck("/health", endpointName: "http")
+  .WithEnvironment("WEB_ROOT", Path.Combine(exampleDir, "web"))
   .WithEnvironment("SIGNALR_URL", workerHttp)
   .WithEnvironment("UPSTREAM_SIGNALR_URL", upstreamHttp)
   .WaitForCompletion(clientBuild)
@@ -157,24 +149,6 @@ builder
   .WaitFor(worker);
 
 await builder.Build().RunAsync().ConfigureAwait(false);
-
-static void StageWebAssets(string sourceWebDir, string toolsNodeDir, string destinationDir)
-{
-  Directory.CreateDirectory(destinationDir);
-  foreach(string file in Directory.GetFiles(sourceWebDir))
-  {
-    File.Copy(file, Path.Combine(destinationDir, Path.GetFileName(file)), overwrite: true);
-  }
-
-  string vendorDir = Path.Combine(destinationDir, "vendor");
-  Directory.CreateDirectory(vendorDir);
-
-  string signalrJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr", "dist", "browser", "signalr.min.js");
-  string msgpackJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr-protocol-msgpack", "dist", "browser", "signalr-protocol-msgpack.min.js");
-
-  File.Copy(signalrJs, Path.Combine(vendorDir, "signalr.min.js"), overwrite: true);
-  File.Copy(msgpackJs, Path.Combine(vendorDir, "signalr-protocol-msgpack.min.js"), overwrite: true);
-}
 
 static string FindRepositoryRoot(string startDirectory)
 {

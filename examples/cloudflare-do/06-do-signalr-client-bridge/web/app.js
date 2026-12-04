@@ -24,22 +24,11 @@
     cacheTableBody: document.getElementById("cacheTableBody"),
   };
 
-  let connection = null;
-
-  function nowStr() {
-    return new Date().toLocaleTimeString([], { hour12: false });
+  function fmtTime(ms) {
+    return new Date(ms || Date.now()).toLocaleTimeString([], { hour12: false });
   }
 
-  function setConnected(state) {
-    el.connBadge.className = `status-pill status-${state}`;
-    el.connText.textContent =
-      state === "connected" ? "Connected" : state === "connecting" ? "Connecting..." : "Disconnected";
-    const ok = state === "connected";
-    el.connectBridgeBtn.disabled = !ok;
-    el.refreshCacheBtn.disabled = !ok;
-  }
-
-  function appendQuote(symbol, price, seq) {
+  function prependQuote({ symbol, price, seq, timestampMs = null }) {
     const card = document.createElement("div");
     card.className = "quote-card";
     const left = document.createElement("div");
@@ -48,7 +37,7 @@
     sym.textContent = `${symbol} · seq=${seq}`;
     const meta = document.createElement("div");
     meta.className = "quote-meta";
-    meta.textContent = `Relayed via BridgeHubDO @ ${nowStr()}`;
+    meta.textContent = `Relayed via BridgeHubDO -> Rust dxn-signalr-client @ ${fmtTime(timestampMs)}`;
     left.append(sym, meta);
 
     const pr = document.createElement("div");
@@ -61,16 +50,17 @@
   }
 
   function renderCacheTable(quotes) {
-    el.kpiCachedCount.textContent = String(quotes.length);
+    const list = quotes || [];
+    el.kpiCachedCount.textContent = String(list.length);
     el.cacheTableBody.innerHTML = "";
-    if (quotes.length === 0) {
+    if (list.length === 0) {
       el.cacheTableBody.innerHTML = '<tr><td colspan="4" class="muted">No rows in SQLite bridge_events yet.</td></tr>';
       return;
     }
-    const sorted = [...quotes].sort((a, b) => b.seq - a.seq);
+    const sorted = [...list].sort((a, b) => b.seq - a.seq);
     for (const q of sorted) {
       const tr = document.createElement("tr");
-      const ts = new Date(q.receivedAtMs).toLocaleTimeString([], { hour12: false });
+      const ts = fmtTime(q.receivedAtMs);
       tr.innerHTML = `<td>${q.seq}</td><td>${q.symbol}</td><td>$${Number(q.price).toFixed(2)}</td><td>${ts}</td>`;
       el.cacheTableBody.appendChild(tr);
     }
@@ -81,6 +71,7 @@
   }
 
   function renderStatus(status) {
+    if (!status) return;
     el.kpiBridgeStatus.textContent = status.status;
     el.bridgeBadge.textContent = `Bridge: ${status.status}`;
     el.kpiTicker.textContent = status.ticker;
@@ -89,44 +80,50 @@
     el.statusJson.textContent = JSON.stringify(status, null, 2);
   }
 
-  async function refreshBridgeAndCache() {
-    if (!connection) return;
-    const [status, quotes] = await Promise.all([
-      connection.invoke("GetBridgeStatus"),
-      connection.invoke("GetCachedQuotes"),
-    ]);
-    renderStatus(status);
-    renderCacheTable(quotes);
+  function applyState(snap) {
+    const ok = Boolean(snap.connected);
+    el.connBadge.className = `status-pill status-${ok ? "connected" : "disconnected"}`;
+    el.connText.textContent = ok ? "Connected" : "Disconnected";
+    el.connectBridgeBtn.disabled = !ok;
+    el.refreshCacheBtn.disabled = !ok;
+    if (snap.bridgeStatus) renderStatus(snap.bridgeStatus);
+    if (snap.cachedQuotes) renderCacheTable(snap.cachedQuotes);
   }
 
-  async function connectDownstream() {
-    setConnected("connecting");
-    const conn = new signalR.HubConnectionBuilder()
-      .withUrl("/hubs/edge", {
-        transport: signalR.HttpTransportType.WebSockets,
-      })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Warning)
-      .build();
-
-    conn.on("EdgeQuote", (symbol, price, seq) => {
-      appendQuote(symbol, price, seq);
-      refreshBridgeAndCache().catch(() => {});
+  async function apiPost(path, payload = {}) {
+    const resp = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data;
+  }
 
-    conn.onclose(() => {
-      setConnected("disconnected");
-    });
-
-    try {
-      await conn.start();
-      connection = conn;
-      setConnected("connected");
-      await refreshBridgeAndCache();
-    } catch (err) {
-      setConnected("disconnected");
-      el.statusJson.textContent = `Failed to connect to /hubs/edge: ${err.message || err}`;
+  async function loadInitialState() {
+    const resp = await fetch("/api/state");
+    if (!resp.ok) return;
+    const snap = await resp.json();
+    applyState(snap);
+    el.quoteFeed.innerHTML = "";
+    for (const q of [...(snap.liveQuotes || [])].reverse()) {
+      prependQuote(q);
     }
+  }
+
+  function startSse() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "state" && msg.snapshot) {
+          applyState(msg.snapshot);
+        } else if (msg.type === "quote" && msg.quote) {
+          prependQuote(msg.quote);
+        }
+      } catch (_) {}
+    };
   }
 
   el.bumpDownBtn.addEventListener("click", () => {
@@ -147,14 +144,9 @@
 
     el.publishBtn.disabled = true;
     try {
-      const resp = await fetch("/api/upstream/publish", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ symbol, price }),
-      });
-      const text = await resp.text();
+      const res = await apiPost("/api/upstream/publish", { symbol, price });
       el.publishResult.classList.remove("muted");
-      el.publishResult.textContent = `HTTP ${resp.status} from upstream Tokio MarketFeedHub -> ${text}`;
+      el.publishResult.textContent = `HTTP ${res.status} from upstream Tokio MarketFeedHub -> ${res.body}`;
     } catch (err) {
       el.publishResult.textContent = `Upstream publish failed: ${err.message || err}`;
     } finally {
@@ -163,20 +155,25 @@
   });
 
   el.connectBridgeBtn.addEventListener("click", async () => {
-    if (!connection) return;
     const ticker = (el.tickerInput.value.trim() || "DXN").toUpperCase();
     el.pubSymbolInput.value = ticker;
     try {
-      const status = await connection.invoke("ConnectUpstream", null, ticker);
-      renderStatus(status);
-      await refreshBridgeAndCache();
+      const res = await apiPost("/api/bridge/connect", { ticker });
+      renderStatus(res.bridgeStatus);
+      renderCacheTable(res.cachedQuotes);
     } catch (err) {
       el.statusJson.textContent = `ConnectUpstream failed: ${err.message || err}`;
     }
   });
 
-  el.refreshCacheBtn.addEventListener("click", refreshBridgeAndCache);
+  el.refreshCacheBtn.addEventListener("click", async () => {
+    const res = await apiPost("/api/bridge/refresh");
+    renderStatus(res.bridgeStatus);
+    renderCacheTable(res.cachedQuotes);
+  });
+
   el.clearFeedBtn.addEventListener("click", () => { el.quoteFeed.innerHTML = ""; });
 
-  connectDownstream();
+  startSse();
+  loadInitialState();
 })();

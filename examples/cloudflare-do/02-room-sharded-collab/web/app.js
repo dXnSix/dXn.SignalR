@@ -34,11 +34,10 @@
     storageJson: document.getElementById("storageJson"),
   };
 
-  let connection = null;
-  let activeRoom = "design";
+  let isConnected = false;
 
-  function nowStr() {
-    return new Date().toLocaleTimeString([], { hour12: false });
+  function fmtTime(ms) {
+    return new Date(ms || Date.now()).toLocaleTimeString([], { hour12: false });
   }
 
   function updateByteCount() {
@@ -46,7 +45,7 @@
     el.draftByteCount.textContent = `${bytes.toLocaleString()} B`;
   }
 
-  function addFeedItem(title, body, sys = false) {
+  function addFeedItem({ title, body, room, sys = false, timestampMs = null }) {
     const div = document.createElement("div");
     div.className = `msg${sys ? " sys" : ""}`;
     const meta = document.createElement("div");
@@ -56,7 +55,7 @@
     left.textContent = title;
     const right = document.createElement("span");
     right.className = "mono";
-    right.textContent = `DO:${activeRoom} · ${nowStr()}`;
+    right.textContent = `DO:${room || "—"} · ${fmtTime(timestampMs)}`;
     meta.append(left, right);
     const p = document.createElement("div");
     p.textContent = body;
@@ -65,31 +64,8 @@
     el.boardFeed.scrollTop = el.boardFeed.scrollHeight;
   }
 
-  function setConnectedUI(connected, connecting = false) {
-    const state = connected ? "connected" : connecting ? "connecting" : "disconnected";
-    el.connBadge.className = `status-pill status-${state}`;
-    el.connText.textContent = connected ? "Connected" : connecting ? "Connecting..." : "Disconnected";
-    for (const node of [
-      el.disconnectBtn,
-      el.inspectBtn,
-      el.channelInput,
-      el.joinChannelBtn,
-      el.leaveChannelBtn,
-      el.updateInput,
-      el.publishBtn,
-      el.presetSmallBtn,
-      el.presetMediumBtn,
-      el.presetHugeBtn,
-      el.draftKeyInput,
-      el.draftContentInput,
-      el.saveDraftBtn,
-      el.loadDraftBtn,
-    ]) {
-      node.disabled = !connected;
-    }
-  }
-
   function renderStorage(report) {
+    if (!report) return;
     el.kpiShard.textContent = report.roomShard;
     el.roomPill.textContent = `DO Shard: ${report.roomShard}`;
     el.kpiCid.textContent = report.connectionId;
@@ -125,104 +101,123 @@
     el.storageJson.textContent = JSON.stringify(report, null, 2);
   }
 
-  async function inspectStorage() {
-    if (!connection) return;
-    const report = await connection.invoke("InspectStorage");
-    renderStorage(report);
-    return report;
+  function applyState(snap) {
+    isConnected = Boolean(snap.connected);
+    el.connBadge.className = `status-pill status-${isConnected ? "connected" : "disconnected"}`;
+    el.connText.textContent = isConnected ? "Connected" : "Disconnected";
+    if (snap.activeRoom) {
+      el.roomInput.value = snap.activeRoom;
+      el.roomPill.textContent = `DO Shard: ${snap.activeRoom}`;
+    }
+    for (const node of [
+      el.disconnectBtn,
+      el.inspectBtn,
+      el.channelInput,
+      el.joinChannelBtn,
+      el.leaveChannelBtn,
+      el.updateInput,
+      el.publishBtn,
+      el.draftKeyInput,
+      el.draftContentInput,
+      el.saveDraftBtn,
+      el.loadDraftBtn,
+    ]) {
+      node.disabled = !isConnected;
+    }
+    if (snap.storage) {
+      renderStorage(snap.storage);
+    }
   }
 
-  async function connectToRoom(roomName) {
-    const cleanRoom = (roomName || "design").trim().replace(/[^a-zA-Z0-9_-]/g, "-") || "design";
-    el.roomInput.value = cleanRoom;
-    activeRoom = cleanRoom;
+  async function apiPost(path, payload = {}) {
+    const resp = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data;
+  }
 
-    if (connection) {
-      const old = connection;
-      connection = null;
-      await old.stop();
-    }
-
-    setConnectedUI(false, true);
+  async function loadInitialState() {
+    const resp = await fetch("/api/state");
+    if (!resp.ok) return;
+    const snap = await resp.json();
+    applyState(snap);
     el.boardFeed.innerHTML = "";
-    addFeedItem("Router", `Connecting to isolated Durable Object at /hubs/rooms/${cleanRoom}...`, true);
+    for (const item of snap.feed || []) addFeedItem(item);
+  }
 
-    const conn = new signalR.HubConnectionBuilder()
-      .withUrl(`/hubs/rooms/${encodeURIComponent(cleanRoom)}`, {
-        transport: signalR.HttpTransportType.WebSockets,
-      })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Warning)
-      .build();
+  function startSse() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "state" && msg.snapshot) {
+          applyState(msg.snapshot);
+        } else if (msg.type === "feed" && msg.item) {
+          addFeedItem(msg.item);
+        }
+      } catch (_) {}
+    };
+  }
 
-    conn.on("ChannelUpdate", (channel, author, update) => {
-      addFeedItem(`#${channel} · ${author}`, update, false);
-    });
-
-    conn.onclose(() => {
-      if (connection === conn) {
-        connection = null;
-        setConnectedUI(false, false);
-      }
-    });
-
+  async function switchRoom(room) {
+    el.switchRoomBtn.disabled = true;
     try {
-      await conn.start();
-      connection = conn;
-      setConnectedUI(true, false);
-      const shard = await conn.invoke("RoomInfo");
-      addFeedItem("Connected", `Landed on Durable Object shard '${shard}'. Auto-joining #whiteboard...`, true);
-      await conn.invoke("JoinChannel", el.channelInput.value.trim() || "whiteboard");
-      await inspectStorage();
+      const snap = await apiPost("/api/connect", {
+        room: room || "design",
+        channel: el.channelInput.value.trim() || "whiteboard",
+      });
+      el.boardFeed.innerHTML = "";
+      for (const item of snap.feed || []) addFeedItem(item);
+      applyState(snap);
     } catch (err) {
-      setConnectedUI(false, false);
-      addFeedItem("Error", `Connection failed: ${err.message || err}`, true);
+      addFeedItem({ title: "Error", body: err.message || String(err), room, sys: true });
+    } finally {
+      el.switchRoomBtn.disabled = false;
     }
   }
 
-  el.switchRoomBtn.addEventListener("click", () => connectToRoom(el.roomInput.value));
+  el.switchRoomBtn.addEventListener("click", () => switchRoom(el.roomInput.value));
   document.querySelectorAll(".room-chip").forEach((btn) => {
-    btn.addEventListener("click", () => connectToRoom(btn.getAttribute("data-room")));
+    btn.addEventListener("click", () => switchRoom(btn.getAttribute("data-room")));
   });
 
   el.disconnectBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    const old = connection;
-    connection = null;
-    await old.stop();
-    setConnectedUI(false, false);
-    addFeedItem("Disconnected", "Closed WebSocket connection.", true);
+    const snap = await apiPost("/api/disconnect");
+    applyState(snap);
   });
 
-  el.inspectBtn.addEventListener("click", inspectStorage);
+  el.inspectBtn.addEventListener("click", async () => {
+    const report = await apiPost("/api/inspect");
+    renderStorage(report);
+  });
 
   el.joinChannelBtn.addEventListener("click", async () => {
-    if (!connection) return;
     const ch = el.channelInput.value.trim();
     if (!ch) return;
-    await connection.invoke("JoinChannel", ch);
-    addFeedItem("SQLite Groups", `Joined #${ch} in room DO '${activeRoom}'`, true);
-    await inspectStorage();
+    const report = await apiPost("/api/channel/join", { channel: ch });
+    renderStorage(report);
   });
 
   el.leaveChannelBtn.addEventListener("click", async () => {
-    if (!connection) return;
     const ch = el.channelInput.value.trim();
     if (!ch) return;
-    await connection.invoke("LeaveChannel", ch);
-    addFeedItem("SQLite Groups", `Left #${ch} in room DO '${activeRoom}'`, true);
-    await inspectStorage();
+    const report = await apiPost("/api/channel/leave", { channel: ch });
+    renderStorage(report);
   });
 
   el.publishForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection) return;
-    const ch = el.channelInput.value.trim() || "whiteboard";
-    const author = el.authorInput.value.trim() || "web-designer";
-    const text = el.updateInput.value.trim();
-    if (!text) return;
+    if (!isConnected) return;
+    const channel = el.channelInput.value.trim() || "whiteboard";
+    const author = el.authorInput.value.trim() || "rust-designer";
+    const update = el.updateInput.value.trim();
+    if (!update) return;
     el.updateInput.value = "";
-    await connection.send("PublishToChannel", ch, author, text);
+    await apiPost("/api/channel/publish", { channel, author, update });
   });
 
   el.presetSmallBtn.addEventListener("click", () => {
@@ -246,33 +241,30 @@
   el.draftContentInput.addEventListener("input", updateByteCount);
 
   el.saveDraftBtn.addEventListener("click", async () => {
-    if (!connection) return;
     const key = el.draftKeyInput.value.trim() || "draft";
     const content = el.draftContentInput.value;
-    const res = await connection.invoke("SaveDraft", key, content);
-    const report = await inspectStorage();
-    const isSpilled = (report.spilledItemKeys || []).includes(key);
+    const res = await apiPost("/api/draft/save", { key, content });
+    renderStorage(res.storage);
     el.draftResult.classList.remove("muted");
-    el.draftResult.textContent = isSpilled
-      ? `Saved '${res.key}' (${res.bytes.toLocaleString()} B) -> SPILLED to SQLite table signalr_connection_items!`
-      : `Saved '${res.key}' (${res.bytes.toLocaleString()} B) -> kept INLINE inside ConnectionSnapshot WebSocket attachment.`;
+    el.draftResult.textContent = res.spilled
+      ? `Saved '${res.saved.key}' (${res.saved.bytes.toLocaleString()} B) -> SPILLED to SQLite table signalr_connection_items!`
+      : `Saved '${res.saved.key}' (${res.saved.bytes.toLocaleString()} B) -> kept INLINE inside ConnectionSnapshot WebSocket attachment.`;
   });
 
   el.loadDraftBtn.addEventListener("click", async () => {
-    if (!connection) return;
     const key = el.draftKeyInput.value.trim() || "draft";
-    const loaded = await connection.invoke("LoadDraft", key);
+    const res = await apiPost("/api/draft/load", { key });
     el.draftResult.classList.remove("muted");
-    if (loaded === null || loaded === undefined) {
+    if (res.content === null || res.content === undefined) {
       el.draftResult.textContent = `LoadDraft('${key}') -> not found in current connection Items.`;
     } else {
-      const preview = loaded.length > 120 ? `${loaded.slice(0, 120)}...` : loaded;
-      el.draftResult.textContent = `LoadDraft('${key}') rehydrated ${loaded.length.toLocaleString()} chars intact:\n${preview}`;
+      const preview = res.content.length > 120 ? `${res.content.slice(0, 120)}...` : res.content;
+      el.draftResult.textContent = `LoadDraft('${key}') rehydrated ${res.content.length.toLocaleString()} chars intact:\n${preview}`;
     }
   });
 
-  el.presetSmallBtn.disabled = false;
   el.draftContentInput.value = "Small inline note stored in WebSocket attachment.";
   updateByteCount();
-  connectToRoom("design");
+  startSse();
+  loadInitialState();
 })();

@@ -1,6 +1,4 @@
 (() => {
-  const DEV_JWT_SECRET = "dxn-signalr-ex-05-jwt-hs256-secret-change-in-prod";
-
   const el = {
     connBadge: document.getElementById("connBadge"),
     connText: document.getElementById("connText"),
@@ -34,14 +32,13 @@
     clearFeedBtn: document.getElementById("clearFeedBtn"),
   };
 
-  let connection = null;
   let seq = 9042;
 
-  function nowStr() {
-    return new Date().toLocaleTimeString([], { hour12: false });
+  function fmtTime(ms) {
+    return new Date(ms || Date.now()).toLocaleTimeString([], { hour12: false });
   }
 
-  function addAlert(title, body, kind = "") {
+  function addAlert({ title, body, kind = "", timestampMs = null }) {
     const div = document.createElement("div");
     div.className = `msg ${kind}`;
     const meta = document.createElement("div");
@@ -51,7 +48,7 @@
     t.textContent = title;
     const tm = document.createElement("span");
     tm.className = "mono";
-    tm.textContent = nowStr();
+    tm.textContent = fmtTime(timestampMs);
     meta.append(t, tm);
     const p = document.createElement("div");
     p.textContent = body;
@@ -60,228 +57,156 @@
     el.alertFeed.scrollTop = el.alertFeed.scrollHeight;
   }
 
-  function base64UrlEncode(bytes) {
-    let bin = "";
-    for (const b of bytes) bin += String.fromCharCode(b);
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-  }
-
-  async function signHs256Jwt(claims, secret = DEV_JWT_SECRET) {
-    const enc = new TextEncoder();
-    const header = base64UrlEncode(enc.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
-    const payload = base64UrlEncode(enc.encode(JSON.stringify(claims)));
-    const signingInput = `${header}.${payload}`;
-    const key = await crypto.subtle.importKey(
-      "raw",
-      enc.encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"]
-    );
-    const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(signingInput));
-    const sig = base64UrlEncode(new Uint8Array(sigBuf));
-    return `${signingInput}.${sig}`;
-  }
-
-  async function mintJwt(ttlSeconds) {
-    const sub = el.subInput.value.trim() || "customer-42";
-    const role = el.roleInput.value.trim() || "buyer";
-    const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
-    const jwt = await signHs256Jwt({ sub, role, exp });
-    el.jwtBox.value = jwt;
-    return jwt;
-  }
-
-  function setConnected(state) {
-    el.connBadge.className = `status-pill status-${state}`;
-    el.connText.textContent =
-      state === "connected" ? "Connected" : state === "connecting" ? "Connecting..." : "Disconnected";
-    const ok = state === "connected";
+  function applyState(snap) {
+    const ok = Boolean(snap.connected);
+    el.connBadge.className = `status-pill status-${ok ? "connected" : "disconnected"}`;
+    el.connText.textContent = ok ? "Connected" : "Disconnected";
     el.disconnectBtn.disabled = !ok;
     el.merchantSubInput.disabled = !ok;
     el.subscribeMerchantBtn.disabled = !ok;
     el.whoAmIBtn.disabled = !ok;
+
+    if (snap.activeJwt && !el.jwtBox.value) {
+      el.jwtBox.value = snap.activeJwt;
+    }
+    if (snap.profile) {
+      el.uidPill.textContent = `uid: ${snap.profile.userId || "none"}`;
+      el.profileJson.textContent = JSON.stringify(snap.profile, null, 2);
+    } else {
+      el.uidPill.textContent = "uid: —";
+    }
   }
 
-  async function refreshWhoAmI() {
-    if (!connection) return;
-    const profile = await connection.invoke("WhoAmI");
-    el.uidPill.textContent = `uid: ${profile.userId || "none"}`;
-    el.profileJson.textContent = JSON.stringify(profile, null, 2);
-    return profile;
+  async function apiPost(path, payload = {}) {
+    const resp = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data;
   }
 
-  async function connectWithJwt() {
-    if (connection) {
-      const old = connection;
-      connection = null;
-      await old.stop();
-    }
-    const jwt = el.jwtBox.value.trim();
-    if (!jwt) {
-      addAlert("Missing JWT", "Mint or paste an HS256 JWT before connecting.", "sec");
-      return;
-    }
-    setConnected("connecting");
+  async function loadInitialState() {
+    const resp = await fetch("/api/state");
+    if (!resp.ok) return;
+    const snap = await resp.json();
+    el.jwtBox.value = snap.activeJwt || "";
+    applyState(snap);
+    el.alertFeed.innerHTML = "";
+    for (const a of snap.alerts || []) addAlert(a);
+  }
 
-    const conn = new signalR.HubConnectionBuilder()
-      .withUrl("/hubs/orders", {
-        transport: signalR.HttpTransportType.WebSockets,
-        accessTokenFactory: () => jwt,
-      })
-      .configureLogging(signalR.LogLevel.Warning)
-      .build();
-
-    conn.on("OrderStatusChanged", (orderId, status) => {
-      addAlert(
-        "OrderStatusChanged (send_user -> uid:)",
-        `Order ${orderId} transitioned to '${status}'`,
-        "user-push"
-      );
-    });
-
-    conn.on("MerchantOrderAlert", (orderId, customerId, status) => {
-      addAlert(
-        "MerchantOrderAlert (send_group -> merchant:)",
-        `Order ${orderId} for customer '${customerId}' is now '${status}'`,
-        "group-push"
-      );
-    });
-
-    conn.onclose(() => {
-      if (connection === conn) {
-        connection = null;
-        setConnected("disconnected");
-        el.uidPill.textContent = "uid: —";
-      }
-    });
-
-    try {
-      await conn.start();
-      connection = conn;
-      setConnected("connected");
-      const profile = await refreshWhoAmI();
-      const merchant = el.merchantSubInput.value.trim() || "acme";
-      const grp = await conn.invoke("SubscribeMerchant", merchant);
-      addAlert(
-        "Authenticated via Edge HS256 JWT",
-        `Verified userId='${profile.userId}', role='${profile.role}', subscribed to group '${grp}'`,
-        "user-push"
-      );
-    } catch (err) {
-      setConnected("disconnected");
-      el.profileJson.textContent = `Connection rejected by Edge Worker:\n${err.message || err}`;
-      addAlert("Edge Auth Rejected", err.message || String(err), "sec");
-    }
+  function startSse() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "state" && msg.snapshot) {
+          applyState(msg.snapshot);
+        } else if (msg.type === "alert" && msg.alert) {
+          addAlert(msg.alert);
+        }
+      } catch (_) {}
+    };
   }
 
   el.probeDispatchBtn.addEventListener("click", async () => {
-    const resp = await fetch("/__dispatch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    const text = await resp.text();
+    const res = await apiPost("/api/probe/dispatch");
     el.probeOutput.classList.remove("muted");
-    el.probeOutput.textContent = `POST /__dispatch -> HTTP ${resp.status} ${resp.statusText}\nBody: ${text}`;
-    addAlert(`Security Probe: /__dispatch -> HTTP ${resp.status}`, text, "sec");
+    el.probeOutput.textContent = `POST /__dispatch -> HTTP ${res.status}\nBody: ${res.body}`;
   });
 
   el.probeAnonBtn.addEventListener("click", async () => {
-    const resp = await fetch("/hubs/orders/negotiate?negotiateVersion=1", { method: "POST" });
-    const text = await resp.text();
+    const res = await apiPost("/api/probe/anon");
     el.probeOutput.classList.remove("muted");
-    el.probeOutput.textContent = `Unauthenticated POST /hubs/orders/negotiate -> HTTP ${resp.status} ${resp.statusText} (0 DO wake)\nBody: ${text}`;
-    addAlert(`Security Probe: Unauthenticated /negotiate -> HTTP ${resp.status}`, text || "Unauthorized at Edge", "sec");
+    el.probeOutput.textContent = `Unauthenticated POST /hubs/orders/negotiate -> HTTP ${res.status} (0 DO wake)\nBody: ${res.body}`;
   });
 
   el.probeExpiredBtn.addEventListener("click", async () => {
-    const expiredJwt = await signHs256Jwt({
+    const res = await apiPost("/api/probe/expired", {
       sub: el.subInput.value.trim() || "customer-42",
-      role: "buyer",
-      exp: Math.floor(Date.now() / 1000) - 60,
     });
-    const resp = await fetch("/hubs/orders/negotiate?negotiateVersion=1", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${expiredJwt}` },
-    });
-    const text = await resp.text();
     el.probeOutput.classList.remove("muted");
-    el.probeOutput.textContent = `Expired JWT POST /hubs/orders/negotiate -> HTTP ${resp.status} ${resp.statusText} (0 DO wake)\nBody: ${text}`;
-    addAlert(`Security Probe: Expired JWT -> HTTP ${resp.status}`, text || "Expired token rejected at Edge", "sec");
+    el.probeOutput.textContent = `Expired JWT POST /hubs/orders/negotiate -> HTTP ${res.status} (0 DO wake)\nBody: ${res.body}`;
   });
 
   el.probeSpoofBtn.addEventListener("click", async () => {
-    const validJwt = await mintJwt(600);
-    const resp = await fetch("/hubs/orders/negotiate?negotiateVersion=1", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${validJwt}`,
-        "X-SignalR-User-Id": "spoofed-admin",
-      },
+    const res = await apiPost("/api/probe/spoof", {
+      sub: el.subInput.value.trim() || "customer-42",
+      role: el.roleInput.value.trim() || "buyer",
     });
-    const body = await resp.text();
     el.probeOutput.classList.remove("muted");
     el.probeOutput.textContent =
-      `POST /hubs/orders/negotiate with valid JWT + spoofed header "X-SignalR-User-Id: spoofed-admin" -> HTTP ${resp.status}\n` +
-      `EdgeWorkerRouter stripped all client X-SignalR-* headers and signed token strictly for sub="${el.subInput.value.trim()}".\n` +
-      `Negotiate payload: ${body}`;
-    if (connection) await refreshWhoAmI();
+      `POST /hubs/orders/negotiate with valid JWT + spoofed header "X-SignalR-User-Id: spoofed-admin" -> HTTP ${res.status}\n` +
+      `EdgeWorkerRouter stripped all client X-SignalR-* headers and signed token strictly for sub="${res.sub}".\n` +
+      `Negotiate payload: ${res.body}`;
   });
 
   el.mintValidBtn.addEventListener("click", async () => {
-    const ttl = Math.max(30, Number(el.ttlInput.value) || 600);
-    await mintJwt(ttl);
-    addAlert("Minted Valid HS256 JWT", `sub=${el.subInput.value.trim()}, role=${el.roleInput.value.trim()}, ttl=${ttl}s`);
+    const res = await apiPost("/api/jwt/mint", {
+      sub: el.subInput.value.trim() || "customer-42",
+      role: el.roleInput.value.trim() || "buyer",
+      ttlSeconds: Math.max(30, Number(el.ttlInput.value) || 600),
+    });
+    el.jwtBox.value = res.jwt;
   });
 
   el.mintExpiredBtn.addEventListener("click", async () => {
-    await mintJwt(-60);
-    addAlert("Minted Expired HS256 JWT", "exp set to 60s in the past — connecting will fail with HTTP 401 at Edge", "sec");
+    const res = await apiPost("/api/jwt/mint", {
+      sub: el.subInput.value.trim() || "customer-42",
+      role: el.roleInput.value.trim() || "buyer",
+      ttlSeconds: -60,
+    });
+    el.jwtBox.value = res.jwt;
   });
 
-  el.connectBtn.addEventListener("click", connectWithJwt);
+  el.connectBtn.addEventListener("click", async () => {
+    el.connectBtn.disabled = true;
+    try {
+      const snap = await apiPost("/api/connect", {
+        jwt: el.jwtBox.value.trim(),
+        merchant: el.merchantSubInput.value.trim() || "acme",
+      });
+      applyState(snap);
+    } catch (err) {
+      el.profileJson.textContent = `Connection rejected by Edge Worker:\n${err.message || err}`;
+    } finally {
+      el.connectBtn.disabled = false;
+    }
+  });
+
   el.disconnectBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    const old = connection;
-    connection = null;
-    await old.stop();
-    setConnected("disconnected");
+    const snap = await apiPost("/api/disconnect");
+    applyState(snap);
   });
 
-  el.whoAmIBtn.addEventListener("click", refreshWhoAmI);
+  el.whoAmIBtn.addEventListener("click", async () => {
+    const profile = await apiPost("/api/whoami");
+    el.uidPill.textContent = `uid: ${profile.userId || "none"}`;
+    el.profileJson.textContent = JSON.stringify(profile, null, 2);
+  });
+
   el.subscribeMerchantBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    const m = el.merchantSubInput.value.trim();
-    if (!m) return;
-    const grp = await connection.invoke("SubscribeMerchant", m);
-    addAlert("Subscribed Merchant Group", `Added to SQLite group '${grp}'`, "group-push");
+    const merchant = el.merchantSubInput.value.trim();
+    if (!merchant) return;
+    await apiPost("/api/subscribe-merchant", { merchant });
   });
 
   async function fireWebhook(overrideKey = null) {
-    const payload = {
+    const res = await apiPost("/api/webhook/fire", {
       orderId: el.orderIdInput.value.trim() || `ORD-${seq}`,
       customerId: el.customerIdInput.value.trim() || "customer-42",
       merchant: el.webhookMerchantInput.value.trim() || "acme",
       status: el.orderStatusSelect.value,
-    };
-    const key = overrideKey !== null ? overrideKey : el.webhookKeyInput.value;
-    const resp = await fetch("/webhooks/order-event", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Webhook-Key": key,
-      },
-      body: JSON.stringify(payload),
+      webhookKey: overrideKey !== null ? overrideKey : el.webhookKeyInput.value,
     });
-    const text = await resp.text();
     el.webhookStatus.classList.remove("muted");
-    el.webhookStatus.textContent = `POST /webhooks/order-event -> HTTP ${resp.status} (${text})\nPayload: ${JSON.stringify(payload)}`;
-    if (resp.ok) {
+    el.webhookStatus.textContent = `POST /webhooks/order-event -> HTTP ${res.status} (${res.body})\nPayload: ${JSON.stringify(res.payload)}`;
+    if (res.status === 200) {
       seq += 1;
       el.orderIdInput.value = `ORD-${seq}`;
-    } else {
-      addAlert(`Webhook Rejected (HTTP ${resp.status})`, text, "sec");
     }
   }
 
@@ -289,8 +214,6 @@
   el.fireBadKeyBtn.addEventListener("click", () => fireWebhook("invalid-secret-key"));
   el.clearFeedBtn.addEventListener("click", () => { el.alertFeed.innerHTML = ""; });
 
-  (async () => {
-    await mintJwt(600);
-    await connectWithJwt();
-  })();
+  startSse();
+  loadInitialState();
 })();

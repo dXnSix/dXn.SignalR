@@ -1,11 +1,11 @@
 # Example 06: SignalR Client Inside a Cloudflare Durable Object Bridge
 
-A Cloudflare Durable Object (`BridgeHubDO`) acting as an **outbound SignalR client** (using `dxn-signalr-protocol` + `worker::WebSocket::connect`) subscribing to an upstream native Tokio SignalR server (`upstream-server/`), caching received domain events in DO SQLite, and re-broadcasting them to downstream hibernating edge clients — complete with an interactive Bridge Console UI and an always-running Rust client streaming live market ticks.
+A Cloudflare Durable Object (`BridgeHubDO`) acting as an **outbound SignalR client** (using `dxn-signalr-protocol` + `worker::WebSocket::connect`) subscribing to an upstream native Tokio SignalR server (`upstream-server/`), caching received domain events in DO SQLite, and re-broadcasting them to downstream hibernating edge clients — paired with a dedicated Rust `dxn-signalr-client` interactive Bridge Console UI (`signalr-client-demo`) on its own Aspire HTTP endpoint.
 
 ## Architecture & Hibernation Tradeoff
 
 ```text
-[Upstream Tokio SignalR Server] <-- outbound WS (does NOT hibernate) -- [BridgeHubDO + SQLite] <-- hibernatable WSs -- [Downstream Edge Clients]
+[Upstream Tokio SignalR Server] <-- outbound WS (does NOT hibernate) -- [BridgeHubDO + SQLite] <-- hibernatable WSs -- [Downstream Rust dxn-signalr-client UI]
 ```
 
 > **Important Cloudflare Hibernation Tradeoff:**
@@ -23,13 +23,13 @@ cd examples/cloudflare-do/06-do-signalr-client-bridge
 aspire run
 ```
 
-Aspire builds and launches `upstream-signalr-server` (dynamic `PORT`), launches `cf-do-signalr-bridge` (`wrangler dev --local --assets`) with `--var UPSTREAM_SIGNALR_URL:<url>`, and keeps the Rust `signalr-client-demo` companion connected live publishing periodic upstream market ticks every 20s (pass `--once` to exit after initial verification).
+Aspire builds and launches `upstream-signalr-server` (dynamic `PORT`), launches the pure Cloudflare DO bridge backend `cf-do-signalr-bridge` (`wrangler dev --local`, `GET /` returns JSON info) with `--var UPSTREAM_SIGNALR_URL:<url>`, and launches the interactive Rust `dxn-signalr-client` Bridge Console (`signalr-client-demo` on its own `http://localhost:<port>` endpoint; pass `--once` to exit after startup verification).
 
 ### Try the interactive UI
 
-1. Open the **`cf-do-signalr-bridge`** endpoint URL from the Aspire Dashboard (`GET /`).
-2. Publish custom quotes into the upstream Tokio SignalR server using **Publish Upstream Quote** (`POST /api/upstream/publish` -> Tokio `MarketFeedHub` -> DO outbound SignalR client -> SQLite `bridge_events` -> downstream `EdgeQuote`).
-3. Inspect the live **`bridge_events`** DO SQLite cache table and watch both your published quotes and the live Rust companion's periodic ticks stream in real time.
+1. In the Aspire Dashboard, click the **`signalr-client-demo`** HTTP endpoint URL (`GET /`) to open the Bridge Console powered by Rust `dxn-signalr-client`.
+2. Publish custom quotes into the upstream Tokio SignalR server using **Publish Upstream Quote** (`POST /api/upstream/publish` -> Tokio `MarketFeedHub` -> DO outbound SignalR client -> SQLite `bridge_events` -> downstream `EdgeQuote` received by Rust `dxn-signalr-client`).
+3. Inspect the live **`bridge_events`** DO SQLite cache table and watch both your published quotes and periodic upstream ticks stream in real time over SSE `/events`.
 4. Click **ConnectUpstream** to retarget the DO's outbound SignalR client subscription to any ticker symbol.
 
 ## Deploy to Cloudflare

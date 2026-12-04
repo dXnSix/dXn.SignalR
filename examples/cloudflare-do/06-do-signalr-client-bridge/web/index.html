@@ -13,7 +13,7 @@
         <span class="badge badge-cf">CF DO · 06</span>
         <div>
           <h1>Upstream-to-DO SignalR Client Bridge Console</h1>
-          <p class="subtitle">Upstream Tokio <code>MarketFeedHub</code> &rarr; Outbound SignalR Client inside <code>BridgeHubDO</code> &rarr; SQLite <code>bridge_events</code> &rarr; Downstream Edge Fan-Out</p>
+          <p class="subtitle">Upstream Tokio <code>MarketFeedHub</code> &rarr; Outbound SignalR Client in <code>BridgeHubDO</code> &rarr; SQLite <code>bridge_events</code> &rarr; Downstream Rust <code>dxn-signalr-client</code></p>
         </div>
       </div>
       <div class="status-cluster">
@@ -65,7 +65,7 @@
           <button type="button" id="bumpUpBtn" class="btn btn-ghost">+0.50</button>
           <button id="publishBtn" type="submit" class="btn btn-primary">Publish Upstream Quote</button>
         </form>
-        <div id="publishResult" class="code-box muted">Publish a custom quote into the upstream Tokio server and watch it travel through BridgeHubDO into SQLite and downstream clients!</div>
+        <div id="publishResult" class="code-box muted">Publish a custom quote into the upstream Tokio server and watch it travel through BridgeHubDO into SQLite and arrive in Rust dxn-signalr-client!</div>
       </section>
 
       <section class="card">
@@ -78,14 +78,14 @@
           <button id="connectBridgeBtn" class="btn btn-accent" disabled>ConnectUpstream (DO Outbound)</button>
           <button id="refreshCacheBtn" class="btn btn-secondary" disabled>Refresh SQLite Cache</button>
         </div>
-        <pre id="statusJson" class="code-box">Connecting to /hubs/edge...</pre>
+        <pre id="statusJson" class="code-box">Loading downstream Rust dxn-signalr-client bridge state...</pre>
       </section>
     </section>
 
     <main class="main-grid">
       <section class="card">
         <div class="card-header">
-          <h2>Live Downstream <code>EdgeQuote</code> Stream (<code>/hubs/edge</code>)</h2>
+          <h2>Live Downstream <code>EdgeQuote</code> Stream (Rust <code>dxn-signalr-client</code>)</h2>
           <button id="clearFeedBtn" class="btn-link">Clear</button>
         </div>
         <div id="quoteFeed" class="feed"></div>
@@ -115,7 +115,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

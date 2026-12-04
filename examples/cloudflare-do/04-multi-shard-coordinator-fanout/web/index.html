@@ -13,7 +13,7 @@
         <span class="badge badge-cf">CF DO · 04</span>
         <div>
           <h1>Multi-Shard Coordinator &amp; Global Fan-Out Console</h1>
-          <p class="subtitle"><code>StickyPoolShardRouter</code> · <code>SignalRCoordinatorDO</code> SQLite Directory · Cross-Shard <code>InvokeAsync</code> &amp; <code>CloudflareHubContext</code></p>
+          <p class="subtitle">Driven by Rust <code>dxn-signalr-client</code> &rarr; <code>StickyPoolShardRouter</code> · <code>SignalRCoordinatorDO</code> · Cross-Shard <code>InvokeAsync</code></p>
         </div>
       </div>
       <div class="status-cluster">
@@ -27,7 +27,7 @@
 
     <section class="kpi-grid">
       <div class="kpi-card">
-        <div class="kpi-label">My Assigned Shard</div>
+        <div class="kpi-label">Rust Client Assigned Shard</div>
         <div id="kpiShard" class="kpi-value mono">—</div>
       </div>
       <div class="kpi-card">
@@ -51,7 +51,7 @@
     <section class="card control-bar">
       <div class="field">
         <label for="userIdInput">Authenticated User ID (<code>user:&lt;id&gt;</code>)</label>
-        <input id="userIdInput" type="text" value="browser-ops" />
+        <input id="userIdInput" type="text" value="rust-ops" />
       </div>
       <div class="field">
         <label for="shardSelect">Target Shard Selection</label>
@@ -72,7 +72,7 @@
     <section class="card">
       <div class="card-header">
         <h2>Live <code>SignalRCoordinatorDO</code> SQLite Shard Directory (<code>GET /api/directory</code>)</h2>
-        <span class="hint">Click <strong>Ask Peer</strong> on any connection hosted on another shard to test cross-shard <code>InvokeAsync</code></span>
+        <span class="hint">Click <strong>Ask Peer</strong> on any connection hosted on another shard to execute cross-shard <code>InvokeAsync</code> via Rust <code>dxn-signalr-client</code></span>
       </div>
       <div id="shardGrid" class="shard-grid"></div>
     </section>
@@ -143,7 +143,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
