@@ -185,11 +185,15 @@ public static class ScenarioCatalog
     "suspend-resume"
   ];
 
-  /// <summary>Scenarios supported on the frozen Cloudflare Durable Objects fixture (WebSockets only).</summary>
+  /// <summary>
+  /// Scenarios supported on the frozen Cloudflare Durable Objects fixture (WebSockets only;
+  /// excludes scenarios that require stateful reconnect or Kestrel/TestService-only fault probes;
+  /// streaming, groups, broadcast, and sharded fan-out are covered by <c>ServerInteropTests</c>).
+  /// </summary>
   static readonly HashSet<string> _cloudflareScenarios =
   [
     "connected-callback",
-    "client-to-server-stream"
+    "send"
   ];
 
   /// <summary>Whether <paramref name="scenario"/> runs against <paramref name="server"/> over <paramref name="transport"/>.</summary>

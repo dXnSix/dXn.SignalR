@@ -319,7 +319,13 @@ public sealed class ServerInteropTests(AspireEnvironment environment)
 
     using HttpResponseMessage globalBroadcast = await http.PostAsJsonAsync(
       new Uri(baseUrl, "/e2e/hub-context/broadcast"),
-      new { method = "ReceiveBroadcast", message = "global-fanout", shard = (string?)null });
+      new
+      {
+        method = "ReceiveBroadcast",
+        args = new object?[] { "global-fanout" },
+        message = "global-fanout",
+        shard = (string?)null
+      });
     globalBroadcast.EnsureSuccessStatusCode();
     Assert.Equal("global-fanout", await shardAMsg.Task.WaitAsync(TimeSpan.FromSeconds(10)));
     Assert.Equal("global-fanout", await shardBMsg.Task.WaitAsync(TimeSpan.FromSeconds(10)));
