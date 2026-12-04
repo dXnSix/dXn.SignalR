@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>03 — Interactive Streaming &amp; Approval Console | dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">dXn.SignalR · Client Example 03</div>
+        <h1>Streaming, Chunked Uploads &amp; Bidirectional ClientResult</h1>
+      </div>
+      <div class="status-cluster">
+        <span id="worker-badge" class="badge badge-idle">Rust Worker: checking...</span>
+        <span id="conn-badge" class="badge badge-idle"><span class="dot"></span>Connecting...</span>
+      </div>
+    </header>
+
+    <section id="approval-modal" class="panel approval-popup hidden">
+      <div class="approval-head">
+        <div>
+          <span class="pill-live">INCOMING SERVER -&gt; CLIENT RPC (ClientResult)</span>
+          <h2>Hub Invoked <code>ApproveOrder</code> on This Browser!</h2>
+        </div>
+        <span id="modal-order-id" class="mono accent">ORD-0000</span>
+      </div>
+      <p id="modal-order-summary" class="order-summary"></p>
+      <div class="approval-controls">
+        <input id="modal-reason" type="text" value="Approved interactively by operator" placeholder="Decision reason" />
+        <button id="approve-yes-btn" class="btn btn-ok" type="button">Approve Order</button>
+        <button id="approve-no-btn" class="btn btn-danger" type="button">Reject Order</button>
+      </div>
+    </section>
+
+    <main class="cards-grid">
+      <!-- 1. Server-to-Client Streaming -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <span class="step-tag">1 · Server -&gt; Client Stream</span>
+            <h2>Live <code>PriceTick</code> Stream</h2>
+          </div>
+          <span id="canceled-count" class="mono-pill">Canceled: 0</span>
+        </div>
+
+        <div class="form-row">
+          <label>Symbol
+            <select id="stream-symbol">
+              <option value="DXN">DXN</option>
+              <option value="RUST">RUST</option>
+              <option value="ASPR">ASPR</option>
+            </select>
+          </label>
+          <label>Max Ticks
+            <input id="stream-max" type="number" min="5" max="200" value="40" />
+          </label>
+          <label>Interval (ms)
+            <input id="stream-interval" type="number" min="50" max="1500" value="250" />
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button id="start-stream-btn" class="btn btn-primary" type="button" disabled>Start Stream</button>
+          <button id="cancel-stream-btn" class="btn btn-danger" type="button" disabled>Cancel Stream (dispose)</button>
+        </div>
+
+        <div class="ticker-box">
+          <span id="ticker-symbol" class="muted">DXN</span>
+          <strong id="ticker-price" class="ticker-price">$---.--</strong>
+          <span id="ticker-seq" class="mono muted">tick #0</span>
+        </div>
+
+        <div id="ticks-log" class="mini-log">Click <strong>Start Stream</strong> and try canceling mid-stream to observe <code>CancelInvocation</code>.</div>
+      </section>
+
+      <!-- 2. Client-to-Server Upload Stream -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <span class="step-tag">2 · Client -&gt; Server Upload</span>
+            <h2>Chunked <code>UploadReadings</code></h2>
+          </div>
+          <span id="upload-status" class="mono-pill">Idle</span>
+        </div>
+
+        <div class="form-row">
+          <label>Sensor ID
+            <input id="upload-sensor" type="text" value="browser-thermo-01" />
+          </label>
+          <label>Chunks
+            <input id="upload-count" type="number" min="2" max="50" value="10" />
+          </label>
+          <label>Chunk Delay (ms)
+            <input id="upload-delay" type="number" min="40" max="600" value="160" />
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button id="start-upload-btn" class="btn btn-primary" type="button" disabled>Start Streaming Upload</button>
+        </div>
+
+        <div class="progress-track">
+          <div id="upload-bar" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div id="upload-progress-text" class="mono small muted">0 / 0 chunks sent</div>
+
+        <pre id="upload-summary" class="code-box">Upload summary will appear here once the SignalR Subject completes.</pre>
+      </section>
+
+      <!-- 3. Bidirectional ClientResult -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <span class="step-tag">3 · Bidirectional ClientResult</span>
+            <h2><code>ApproveOrder</code> RPC</h2>
+          </div>
+          <span class="mono-pill">Server -&gt; Client Result</span>
+        </div>
+
+        <div class="form-row">
+          <label>Order ID
+            <input id="order-id" type="text" value="ORD-2042" />
+          </label>
+          <label>Symbol
+            <input id="order-symbol" type="text" value="DXN" />
+          </label>
+          <label>Qty
+            <input id="order-qty" type="number" min="1" max="1000" value="40" />
+          </label>
+          <label>Limit ($)
+            <input id="order-price" type="number" min="1" max="1000" step="0.5" value="148.5" />
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button id="req-browser-approval-btn" class="btn btn-primary" type="button" disabled>Request Interactive Browser Approval</button>
+          <button id="req-rust-approval-btn" class="btn btn-secondary" type="button" disabled>Route to Live Rust Client</button>
+        </div>
+        <p class="muted small">Rust client auto-approves orders with <code>qty &lt;= 100</code> and <code>limit &lt;= $200</code>; try <code>qty=500</code> to watch it reject!</p>
+
+        <pre id="approval-result" class="code-box">Trigger an order approval to inspect the returned ApprovalDecision.</pre>
+      </section>
+    </main>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Live Hub Activity Stream</h2>
+        <button id="clear-log-btn" class="btn btn-sm" type="button">Clear</button>
+      </div>
+      <div id="activity-log" class="activity-log"></div>
+    </section>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -9,6 +9,11 @@ string exampleDirectory = Directory.GetParent(builder.AppHostDirectory)?.FullNam
   ?? throw new DirectoryNotFoundException($"Could not resolve parent of {builder.AppHostDirectory}.");
 string repositoryRoot = FindRepositoryRoot(builder.AppHostDirectory);
 string sharedTargetDir = Path.Combine(repositoryRoot, "artifacts-temp", "examples-target");
+string toolsNodeDir = Path.Combine(repositoryRoot, "tools-node");
+string vendorDir = Path.Combine(toolsNodeDir, "node_modules");
+string signalrVendorFile = Path.Combine(vendorDir, "@microsoft", "signalr", "dist", "browser", "signalr.min.js");
+string msgpackVendorFile = Path.Combine(vendorDir, "@microsoft", "signalr-protocol-msgpack", "dist", "browser", "signalr-protocol-msgpack.min.js");
+string webRoot = Path.Combine(exampleDirectory, "web");
 string tlsDir = Path.Combine(
   repositoryRoot,
   "artifacts-temp",
@@ -22,6 +27,18 @@ string serverManifest = Path.Combine(exampleDirectory, "server", "Cargo.toml");
 string clientManifest = Path.Combine(exampleDirectory, "client", "Cargo.toml");
 string serverExecutable = Path.Combine(sharedTargetDir, "debug", $"ex-client-05-server{exeSuffix}");
 string clientExecutable = Path.Combine(sharedTargetDir, "debug", $"ex-client-05-client{exeSuffix}");
+
+IResourceBuilder<ExecutableResource>? toolsNodeInstall = null;
+if(!File.Exists(signalrVendorFile) || !File.Exists(msgpackVendorFile))
+{
+  string pnpmCommand = OperatingSystem.IsWindows() ? "pnpm.cmd" : "pnpm";
+  toolsNodeInstall = builder.AddExecutable(
+    "tools-node-install",
+    pnpmCommand,
+    toolsNodeDir,
+    "install",
+    "--frozen-lockfile");
+}
 
 IResourceBuilder<ExecutableResource> serverBuild = builder.AddExecutable(
   "security-server-build",
@@ -45,16 +62,24 @@ IResourceBuilder<ExecutableResource> clientBuild = builder
     sharedTargetDir)
   .WaitForCompletion(serverBuild);
 
-// The HTTP endpoint serves Aspire's /health probe; the unproxied HTTPS endpoint binds our ephemeral
-// self-signed certificate directly so the Rust client verifies it against the generated custom CA.
+// The HTTP endpoint serves Aspire's /health probe and the interactive browser workbench at `/`;
+// the unproxied HTTPS endpoint binds our ephemeral self-signed certificate directly so the Rust
+// client verifies it against the generated custom CA.
 IResourceBuilder<ExecutableResource> server = builder
   .AddExecutable("security-server", serverExecutable, exampleDirectory)
   .WithHttpEndpoint(name: "http", env: "PORT")
   .WithHttpsEndpoint(name: "https", env: "HTTPS_PORT", isProxied: false)
   .WithEnvironment("TLS_CERT_PATH", serverCertPath)
   .WithEnvironment("TLS_KEY_PATH", serverKeyPath)
+  .WithEnvironment("WEB_ROOT", webRoot)
+  .WithEnvironment("SIGNALR_VENDOR_DIR", vendorDir)
   .WithHttpHealthCheck("/health", endpointName: "http")
   .WaitForCompletion(serverBuild);
+
+if(toolsNodeInstall is not null)
+{
+  server.WaitForCompletion(toolsNodeInstall);
+}
 
 builder
   .AddExecutable("security-client", clientExecutable, exampleDirectory)

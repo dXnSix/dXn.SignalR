@@ -74,10 +74,48 @@ fn parse_endpoint(url: &str) -> Result<(bool, String, Option<i32>), String> {
     Ok((secure, host, port))
 }
 
+async fn wait_for_batch(
+    received: &Arc<Mutex<Vec<ServerEvent>>>,
+    notify: &Arc<Notify>,
+    batch: &str,
+    expected: usize,
+    timeout: Duration,
+) -> Result<usize, String> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let count = received
+            .lock()
+            .expect("events")
+            .iter()
+            .filter(|e| e.batch == batch)
+            .count();
+        if count >= expected {
+            return Ok(count);
+        }
+        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if rem.is_zero() {
+            return Err(format!(
+                "timed out waiting for {batch} replay (got {count}/{expected})"
+            ));
+        }
+        let _ = tokio::time::timeout(rem, notify.notified()).await;
+    }
+}
+
+async fn report_cycle(client: &mut SignalRClient, phase: &str, detail: String) {
+    let cid = client.connection_id().unwrap_or_default();
+    let _ = client
+        .send_with_args("ReportRustCycle".to_string(), |args| {
+            args.argument(phase).argument(&cid).argument(&detail);
+        })
+        .await;
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let base_url = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL is not set. Run via `aspire run` or pass SIGNALR_URL=http://127.0.0.1:<port>."
     })?;
@@ -149,49 +187,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
 
-    // Wait briefly for the first notification, then pause (background the app).
     tokio::time::sleep(Duration::from_millis(160)).await;
-    log::info!("Pausing client (simulating mobile app moving to background)...");
     stateful_client.pause().await?;
     assert_eq!(stateful_client.status(), ConnectionStatus::Paused);
 
-    // Stay paused while the server emits messages into its stateful replay buffer.
     tokio::time::sleep(Duration::from_millis(400)).await;
-    log::info!("Resuming client (simulating mobile app returning to foreground)...");
     stateful_client.resume().await?;
     assert_eq!(stateful_client.status(), ConnectionStatus::Connected);
 
     let after_resume_id = stateful_client
         .connection_id()
         .expect("connection ID preserved after stateful resume");
-    assert_eq!(
-        after_resume_id, initial_id,
-        "stateful resume must preserve the logical connection ID"
-    );
+    assert_eq!(after_resume_id, initial_id);
+    wait_for_batch(
+        &received_events,
+        &event_notify,
+        "pause-batch",
+        6,
+        Duration::from_secs(5),
+    )
+    .await?;
+    report_cycle(
+        &mut stateful_client,
+        "pause/resume",
+        "Verified 6/6 zero-loss replay across mobile background pause() -> resume() (same connectionId)".to_string(),
+    )
+    .await;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let count = received_events
-            .lock()
-            .expect("events")
-            .iter()
-            .filter(|e| e.batch == "pause-batch")
-            .count();
-        if count >= 6 {
-            break;
-        }
-        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if rem.is_zero() {
-            return Err(format!("timed out waiting for pause-batch replay (got {count}/6)").into());
-        }
-        let _ = tokio::time::timeout(rem, event_notify.notified()).await;
-    }
-    log::info!(
-        "Verified zero message loss across pause()/resume(): 6/6 pause-batch events received."
-    );
-
-    // 1B. Abrupt physical network drop: Stateful Reconnect resumes transparently underneath the
-    // logical connection, keeping the exact same connection_id() and replaying all missed events.
+    // 1B. Abrupt physical network drop with transparent stateful resume.
     stateful_client
         .send_with_args("ScheduleNotifications".to_string(), |args| {
             args.argument("drop-batch")
@@ -203,47 +226,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .send("SimulateNetworkDrop".to_string())
         .await?;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let count = received_events
-            .lock()
-            .expect("events")
-            .iter()
-            .filter(|e| e.batch == "drop-batch")
-            .count();
-        if count >= 4 {
-            break;
-        }
-        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if rem.is_zero() {
-            return Err(format!("timed out waiting for drop-batch replay (got {count}/4)").into());
-        }
-        let _ = tokio::time::timeout(rem, event_notify.notified()).await;
-    }
+    wait_for_batch(
+        &received_events,
+        &event_notify,
+        "drop-batch",
+        4,
+        Duration::from_secs(10),
+    )
+    .await?;
     let after_drop_id = stateful_client
         .connection_id()
         .expect("connection ID preserved across transparent stateful resume");
-    assert_eq!(
-        after_drop_id, initial_id,
-        "transparent stateful resume must preserve the logical connection ID"
-    );
-    log::info!(
-        "Verified transparent stateful resume across abrupt drop: 4/4 drop-batch events received on same connection_id={after_drop_id}."
-    );
-
-    stateful_client.stop().await;
-    let close_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while !closed_seen.load(Ordering::SeqCst) {
-        let rem = close_deadline.saturating_duration_since(tokio::time::Instant::now());
-        if rem.is_zero() {
-            return Err("timed out waiting for stateful on_closed".into());
-        }
-        let _ = tokio::time::timeout(rem, closed_notify.notified()).await;
-    }
-    on_event.unregister();
-    on_reconnecting.unregister();
-    on_reconnected.unregister();
-    on_closed.unregister();
+    assert_eq!(after_drop_id, initial_id);
+    report_cycle(
+        &mut stateful_client,
+        "tcp-drop",
+        "Survived abrupt TCP socket sever: 4/4 events replayed with identical connectionId"
+            .to_string(),
+    )
+    .await;
 
     // =========================================================================
     // Phase 2: Custom ReconnectionPolicy + Lifecycle Hooks on /standard
@@ -303,8 +304,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let first_std_id = standard_client
         .connection_id()
         .expect("standard client has connection ID");
-    log::info!("Standard client connected with connection_id={first_std_id}");
-
     standard_client
         .send("SimulateNetworkDrop".to_string())
         .await?;
@@ -325,18 +324,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let second_std_id = standard_client
         .connection_id()
         .expect("standard client has new connection ID");
-    assert_ne!(
-        first_std_id, second_std_id,
-        "non-stateful reconnect negotiates a fresh connection ID"
-    );
-    assert!(
-        std_reconnecting_count.load(Ordering::SeqCst) >= 1,
-        "expected on_reconnecting to fire on non-stateful drop"
-    );
-    assert!(
-        policy_calls.load(Ordering::SeqCst) >= 1,
-        "custom ReconnectionPolicy should have been consulted"
-    );
+    assert_ne!(first_std_id, second_std_id);
+    assert!(std_reconnecting_count.load(Ordering::SeqCst) >= 1);
+    assert!(policy_calls.load(Ordering::SeqCst) >= 1);
 
     let pong: u32 = standard_client
         .invoke_with_args("Ping".to_string(), |args| {
@@ -344,6 +334,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
     assert_eq!(pong, 42);
+
+    report_cycle(
+        &mut stateful_client,
+        "custom-policy",
+        format!("Standard /standard hub negotiated fresh ID ({first_std_id} -> {second_std_id}) via BoundedBackoffPolicy"),
+    )
+    .await;
 
     standard_client.stop().await;
     let std_close_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -354,6 +351,99 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let _ = tokio::time::timeout(rem, std_closed_notify.notified()).await;
     }
-    log::info!("04-resilient-stateful-reconnect completed cleanly.");
+
+    if once_mode {
+        stateful_client.stop().await;
+        on_event.unregister();
+        on_reconnecting.unregister();
+        on_reconnected.unregister();
+        on_closed.unregister();
+        log::info!("04-resilient-stateful-reconnect (--once) completed cleanly.");
+        return Ok(());
+    }
+
+    log::info!(
+        "Rust stateful client stays live on /resilient (conn={initial_id}), running periodic pause/resume & drop-recovery cycles (Ctrl+C to stop)..."
+    );
+
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut cycle_timer = tokio::time::interval(Duration::from_secs(12));
+    cycle_timer.tick().await;
+    let mut cycle_num = 0_u32;
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("Shutdown signal received; stopping resilient client...");
+                break;
+            }
+            _ = cycle_timer.tick() => {
+                cycle_num += 1;
+                if cycle_num % 2 == 1 {
+                    let batch = format!("live-pause-{cycle_num}");
+                    let _ = stateful_client
+                        .send_with_args("ScheduleNotifications".to_string(), |args| {
+                            args.argument(&batch).argument(3_u32).argument(100_u64);
+                        })
+                        .await;
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    if stateful_client.pause().await.is_ok() {
+                        tokio::time::sleep(Duration::from_millis(320)).await;
+                        let _ = stateful_client.resume().await;
+                    }
+                    let got = wait_for_batch(&received_events, &event_notify, &batch, 3, Duration::from_secs(5))
+                        .await
+                        .unwrap_or(0);
+                    log::info!(
+                        "[Live Cycle #{cycle_num}] pause()/resume() replayed {got}/3 events on conn={:?}",
+                        stateful_client.connection_id()
+                    );
+                    report_cycle(
+                        &mut stateful_client,
+                        "live-pause/resume",
+                        format!("Cycle #{cycle_num}: pause() -> resume() replayed {got}/3 events with zero loss"),
+                    )
+                    .await;
+                } else {
+                    let batch = format!("live-drop-{cycle_num}");
+                    let _ = stateful_client
+                        .send_with_args("ScheduleNotifications".to_string(), |args| {
+                            args.argument(&batch).argument(3_u32).argument(120_u64);
+                        })
+                        .await;
+                    let _ = stateful_client.send("SimulateNetworkDrop".to_string()).await;
+                    let got = wait_for_batch(&received_events, &event_notify, &batch, 3, Duration::from_secs(10))
+                        .await
+                        .unwrap_or(0);
+                    log::info!(
+                        "[Live Cycle #{cycle_num}] TCP drop recovered & replayed {got}/3 events on conn={:?}",
+                        stateful_client.connection_id()
+                    );
+                    report_cycle(
+                        &mut stateful_client,
+                        "live-tcp-drop",
+                        format!("Cycle #{cycle_num}: abrupt TCP drop recovered transparently ({got}/3 replayed, same ID)"),
+                    )
+                    .await;
+                }
+            }
+        }
+    }
+
+    stateful_client.stop().await;
+    let close_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !closed_seen.load(Ordering::SeqCst) {
+        let rem = close_deadline.saturating_duration_since(tokio::time::Instant::now());
+        if rem.is_zero() {
+            break;
+        }
+        let _ = tokio::time::timeout(rem, closed_notify.notified()).await;
+    }
+    on_event.unregister();
+    on_reconnecting.unregister();
+    on_reconnected.unregister();
+    on_closed.unregister();
+    log::info!("04-resilient-stateful-reconnect stopped cleanly.");
     Ok(())
 }

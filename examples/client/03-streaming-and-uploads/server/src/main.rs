@@ -1,22 +1,30 @@
 use std::{
     net::SocketAddr,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU32, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::Duration,
 };
 
-use axum::{routing::get, Json, Router};
+use axum::{
+    extract::State,
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
 use dxn_signalr_macros::hub;
 use dxn_signalr_protocol::BoxFuture;
 use dxn_signalr_server::{
     CancellationToken, ClientStreamReceiver, Clock, ConnectionHandler, ConnectionMachine,
     ConnectionSnapshot, DefaultHubActivator, DefaultHubDispatcher, DefaultHubLifetimeManager,
     DefaultHubProtocolResolver, DefaultUserIdProvider, EncodedArg, Hub, HubCallerClients,
-    HubCallerContext, HubConnectionContext, HubDispatcher, HubLifetimeManager, HubOptions,
-    HubProtocolResolver, ServerAction, ServerError, ServerHubMessage, ServerStream,
-    ServiceProvider, SingleClientProxyExt, SystemClock, TransportConnectionContext, UserIdProvider,
+    HubCallerContext, HubConnectionContext, HubDispatcher, HubException, HubLifetimeManager,
+    HubMethodContext, HubOptions, HubProtocolResolver, ServerAction, ServerError, ServerHubMessage,
+    ServerStream, ServiceProvider, SingleClientProxyExt, SystemClock, TransportConnectionContext,
+    UserIdProvider,
 };
 use dxn_signalr_server_tokio::{
     ConnectionOptions, HttpConnectionDispatcher, HttpConnectionDispatcherOptions,
@@ -69,9 +77,43 @@ pub struct ApprovalDecision {
     pub reason: String,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubActivity {
+    pub kind: String,
+    pub detail: String,
+}
+
+#[derive(Clone)]
+struct StaticAssets {
+    web_root: PathBuf,
+    vendor_dir: PathBuf,
+}
+
 #[derive(Default)]
 struct StreamState {
     canceled_streams: AtomicU32,
+    rust_worker_conn_id: Mutex<Option<String>>,
+}
+
+impl StreamState {
+    fn set_rust_worker(&self, conn_id: String) {
+        *self.rust_worker_conn_id.lock().expect("worker lock") = Some(conn_id);
+    }
+
+    fn clear_if_worker(&self, conn_id: &str) {
+        let mut guard = self.rust_worker_conn_id.lock().expect("worker lock");
+        if guard.as_deref() == Some(conn_id) {
+            *guard = None;
+        }
+    }
+
+    fn rust_worker(&self) -> Option<String> {
+        self.rust_worker_conn_id
+            .lock()
+            .expect("worker lock")
+            .clone()
+    }
 }
 
 pub struct StreamingHub {
@@ -84,7 +126,18 @@ impl StreamingHub {
     }
 }
 
-impl Hub for StreamingHub {}
+impl Hub for StreamingHub {
+    fn on_disconnected<'a>(
+        &'a self,
+        ctx: &'a HubMethodContext,
+        _error: Option<ServerError>,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        Box::pin(async move {
+            self.state.clear_if_worker(ctx.context.connection_id());
+            Ok(())
+        })
+    }
+}
 
 fn stream_from_channel<F, Fut>(producer: F) -> ServerStream
 where
@@ -98,6 +151,16 @@ where
     Box::pin(rx)
 }
 
+async fn emit_activity(clients: &Arc<dyn HubCallerClients>, kind: &str, detail: String) {
+    let activity = HubActivity {
+        kind: kind.to_string(),
+        detail,
+    };
+    if let Ok(arg) = EncodedArg::from_serialize(&activity) {
+        let _ = clients.all().send_core("HubActivity", &[arg]).await;
+    }
+}
+
 #[hub]
 impl StreamingHub {
     /// Server-to-client live price stream that honors early client cancellation.
@@ -108,38 +171,20 @@ impl StreamingHub {
         symbol: String,
         max_ticks: u32,
     ) -> ServerStream {
-        let aborted = ctx.connection_aborted();
-        let state = self.state.clone();
-        stream_from_channel(move |mut tx| async move {
-            let mut price = 142.50_f64;
-            for seq in 1..=max_ticks {
-                if aborted.is_cancelled() {
-                    break;
-                }
-                price += if seq % 2 == 0 { 0.35 } else { -0.15 };
-                let tick = PriceTick {
-                    symbol: symbol.clone(),
-                    sequence: seq,
-                    price: (price * 100.0).round() / 100.0,
-                };
-                let encoded = match EncodedArg::from_serialize(&tick) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let _ = tx.send(Err(e)).await;
-                        return;
-                    }
-                };
-                if tx.send(Ok(encoded)).await.is_err() {
-                    log::info!(
-                        "streaming-server: client canceled StreamPrices({}) at tick #{seq}",
-                        symbol
-                    );
-                    state.canceled_streams.fetch_add(1, Ordering::SeqCst);
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(40)).await;
-            }
-        })
+        self.spawn_price_stream(ctx, symbol, max_ticks, 40)
+    }
+
+    /// Server-to-client price stream with configurable tick interval for interactive dashboards.
+    #[hub_method("StreamLivePrices")]
+    pub fn stream_live_prices(
+        &self,
+        ctx: &HubCallerContext,
+        symbol: String,
+        max_ticks: u32,
+        interval_ms: u64,
+    ) -> ServerStream {
+        let clamped_ms = interval_ms.clamp(25, 2000);
+        self.spawn_price_stream(ctx, symbol, max_ticks, clamped_ms)
     }
 
     #[hub_method("CanceledStreamCount")]
@@ -147,10 +192,34 @@ impl StreamingHub {
         self.state.canceled_streams.load(Ordering::SeqCst)
     }
 
+    #[hub_method("RegisterRiskWorker")]
+    pub async fn register_risk_worker(
+        &self,
+        ctx: &HubCallerContext,
+        clients: Arc<dyn HubCallerClients>,
+    ) -> Result<(), ServerError> {
+        let conn_id = ctx.connection_id().to_string();
+        self.state.set_rust_worker(conn_id.clone());
+        log::info!("streaming-server: registered Rust ApproveOrder worker ({conn_id})");
+        emit_activity(
+            &clients,
+            "worker",
+            format!("Rust dxn-signalr-client risk worker online ({conn_id})"),
+        )
+        .await;
+        Ok(())
+    }
+
+    #[hub_method("HasRustWorker")]
+    pub fn has_rust_worker(&self) -> bool {
+        self.state.rust_worker().is_some()
+    }
+
     /// Client-to-server bounded upload stream returning aggregated statistics.
     #[hub_method("UploadReadings")]
     pub async fn upload_readings(
         &self,
+        clients: Arc<dyn HubCallerClients>,
         sensor_id: String,
         readings: ClientStreamReceiver,
     ) -> Result<UploadSummary, ServerError> {
@@ -186,6 +255,15 @@ impl StreamingHub {
             summary.sensor_id,
             summary.average_c
         );
+        emit_activity(
+            &clients,
+            "upload",
+            format!(
+                "UploadReadings('{}') -> {} chunks (min {:.1} C, max {:.1} C, avg {:.2} C)",
+                summary.sensor_id, summary.count, summary.min_c, summary.max_c, summary.average_c
+            ),
+        )
+        .await;
         Ok(summary)
     }
 
@@ -197,7 +275,7 @@ impl StreamingHub {
         proposal: OrderProposal,
     ) -> Result<ApprovalDecision, ServerError> {
         log::info!(
-            "streaming-server: requesting client approval for order {} ({} x {} @ {:.2})",
+            "streaming-server: requesting caller approval for order {} ({} x {} @ {:.2})",
             proposal.order_id,
             proposal.quantity,
             proposal.symbol,
@@ -206,12 +284,118 @@ impl StreamingHub {
         let arg = EncodedArg::from_serialize(&proposal)?;
         let decision: ApprovalDecision = clients.caller().invoke("ApproveOrder", &[arg]).await?;
         log::info!(
-            "streaming-server: client decided order {} -> approved={} ({})",
+            "streaming-server: caller decided order {} -> approved={} ({})",
             decision.order_id,
             decision.approved,
             decision.reason
         );
+        emit_activity(
+            &clients,
+            "approval",
+            format!(
+                "Caller ClientResult for {} -> {} ({})",
+                decision.order_id,
+                if decision.approved {
+                    "APPROVED"
+                } else {
+                    "REJECTED"
+                },
+                decision.reason
+            ),
+        )
+        .await;
         Ok(decision)
+    }
+
+    /// Bidirectional RPC routed to the live Rust `dxn-signalr-client` worker (`ApproveOrder`).
+    #[hub_method("RequestRustOrderApproval")]
+    pub async fn request_rust_order_approval(
+        &self,
+        clients: Arc<dyn HubCallerClients>,
+        proposal: OrderProposal,
+    ) -> Result<ApprovalDecision, ServerError> {
+        let worker_id = self.state.rust_worker().ok_or_else(|| {
+            ServerError::Hub(HubException::new(
+                "No live Rust risk worker is currently connected.",
+            ))
+        })?;
+        log::info!(
+            "streaming-server: routing ApproveOrder for {} to Rust worker ({worker_id})",
+            proposal.order_id
+        );
+        let arg = EncodedArg::from_serialize(&proposal)?;
+        let decision: ApprovalDecision = clients
+            .client(worker_id)
+            .invoke("ApproveOrder", &[arg])
+            .await?;
+        emit_activity(
+            &clients,
+            "rust-approval",
+            format!(
+                "Rust client ClientResult for {} -> {} ({})",
+                decision.order_id,
+                if decision.approved {
+                    "APPROVED"
+                } else {
+                    "REJECTED"
+                },
+                decision.reason
+            ),
+        )
+        .await;
+        Ok(decision)
+    }
+}
+
+impl StreamingHub {
+    fn spawn_price_stream(
+        &self,
+        ctx: &HubCallerContext,
+        symbol: String,
+        max_ticks: u32,
+        interval_ms: u64,
+    ) -> ServerStream {
+        let aborted = ctx.connection_aborted();
+        let state = self.state.clone();
+        stream_from_channel(move |mut tx| async move {
+            let mut price = match symbol.as_str() {
+                "RUST" => 218.40_f64,
+                "ASPR" => 89.75_f64,
+                _ => 142.50_f64,
+            };
+            for seq in 1..=max_ticks {
+                if aborted.is_cancelled() {
+                    break;
+                }
+                price += match seq % 4 {
+                    0 => 0.45,
+                    1 => -0.18,
+                    2 => 0.32,
+                    _ => -0.11,
+                };
+                let tick = PriceTick {
+                    symbol: symbol.clone(),
+                    sequence: seq,
+                    price: (price * 100.0).round() / 100.0,
+                };
+                let encoded = match EncodedArg::from_serialize(&tick) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let _ = tx.send(Err(e)).await;
+                        return;
+                    }
+                };
+                if tx.send(Ok(encoded)).await.is_err() {
+                    log::info!(
+                        "streaming-server: client canceled StreamPrices({}) at tick #{seq}",
+                        symbol
+                    );
+                    state.canceled_streams.fetch_add(1, Ordering::SeqCst);
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(interval_ms)).await;
+            }
+        })
     }
 }
 
@@ -253,8 +437,6 @@ impl ConnectionHandler for ConcurrentHubHandler {
                 self.options.clone(),
             );
 
-            // Dedicated sequential worker for unary calls (including calls that invoke the client
-            // and await a ClientResult) so inbound completions/upload items keep flowing freely.
             let (mut unary_tx, mut unary_rx) = mpsc::channel::<ServerAction>(64);
             let unary_dispatcher = self.dispatcher.clone();
             let unary_conn = hub_conn.clone();
@@ -407,6 +589,67 @@ impl ConnectionHandler for ConcurrentHubHandler {
     }
 }
 
+fn content_type_for(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn serve_file(path: PathBuf) -> Response {
+    match tokio::task::spawn_blocking(move || std::fs::read(&path).map(|bytes| (path, bytes))).await
+    {
+        Ok(Ok((path, bytes))) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, content_type_for(&path))
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(axum::body::Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        _ => (StatusCode::NOT_FOUND, "File not found").into_response(),
+    }
+}
+
+async fn serve_index(State(assets): State<StaticAssets>) -> Response {
+    serve_file(assets.web_root.join("index.html")).await
+}
+
+async fn serve_app_js(State(assets): State<StaticAssets>) -> Response {
+    serve_file(assets.web_root.join("app.js")).await
+}
+
+async fn serve_style_css(State(assets): State<StaticAssets>) -> Response {
+    serve_file(assets.web_root.join("style.css")).await
+}
+
+async fn serve_signalr_vendor(State(assets): State<StaticAssets>) -> Response {
+    serve_file(
+        assets
+            .vendor_dir
+            .join("@microsoft")
+            .join("signalr")
+            .join("dist")
+            .join("browser")
+            .join("signalr.min.js"),
+    )
+    .await
+}
+
+async fn serve_msgpack_vendor(State(assets): State<StaticAssets>) -> Response {
+    serve_file(
+        assets
+            .vendor_dir
+            .join("@microsoft")
+            .join("signalr-protocol-msgpack")
+            .join("dist")
+            .join("browser")
+            .join("signalr-protocol-msgpack.min.js"),
+    )
+    .await
+}
+
 fn env_port() -> u16 {
     std::env::var("PORT")
         .ok()
@@ -417,6 +660,17 @@ fn env_port() -> u16 {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
+    let web_root = std::env::var("WEB_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("web"));
+    let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
+    let assets = StaticAssets {
+        web_root,
+        vendor_dir,
+    };
 
     let state = Arc::new(StreamState::default());
     let lifetime = Arc::new(DefaultHubLifetimeManager::new());
@@ -459,22 +713,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let http_dispatcher = Arc::new(HttpConnectionDispatcher::new(manager));
 
+    let static_router = Router::new()
+        .route("/", get(serve_index))
+        .route("/app.js", get(serve_app_js))
+        .route("/style.css", get(serve_style_css))
+        .route("/vendor/signalr.min.js", get(serve_signalr_vendor))
+        .route(
+            "/vendor/signalr-protocol-msgpack.min.js",
+            get(serve_msgpack_vendor),
+        )
+        .with_state(assets);
+
     let app = Router::new()
         .route(
-            "/",
+            "/health",
             get(|| async {
                 Json(serde_json::json!({
-                    "example": "03-streaming-and-uploads",
                     "status": "ready",
                     "hub": "/streaming",
-                    "health": "/health"
+                    "ui": "/"
                 }))
             }),
         )
-        .route(
-            "/health",
-            get(|| async { Json(serde_json::json!({ "status": "ready", "hub": "/streaming" })) }),
-        )
+        .merge(static_router)
         .map_connection_handler(
             "/streaming",
             http_dispatcher,
@@ -485,7 +746,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from(([127, 0, 0, 1], env_port()));
     let listener = TcpListener::bind(addr).await?;
     let bound = listener.local_addr()?;
-    log::info!("streaming-server listening on http://{bound} (hub: /streaming)");
+    log::info!("streaming-server listening on http://{bound} (UI: /, hub: /streaming)");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

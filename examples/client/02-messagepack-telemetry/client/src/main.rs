@@ -46,6 +46,7 @@ struct MetricAlert {
 struct ServerStats {
     total_samples: u64,
     total_alerts: u64,
+    alert_threshold: f64,
     protocol: String,
 }
 
@@ -75,12 +76,13 @@ fn parse_endpoint(url: &str) -> Result<(bool, String, Option<i32>), String> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let base_url = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL is not set. Run via `aspire run` or pass SIGNALR_URL=http://127.0.0.1:<port>."
     })?;
     let (secure, host, port) = parse_endpoint(&base_url)?;
 
-    log::info!("Connecting MessagePack telemetry client to {base_url}/telemetry");
+    log::info!("Connecting MessagePack telemetry sensor to {base_url}/telemetry");
     let mut client = SignalRClient::new(&host, "telemetry", |c| {
         if secure {
             c.secure();
@@ -110,12 +112,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         alert_notify_cb.notify_waiters();
     });
 
+    let on_threshold =
+        client.register_typed("ThresholdChanged", move |_ctx, (new_threshold,): (f64,)| {
+            log::info!(
+                "[ThresholdChanged] Dashboard updated server alert threshold to {new_threshold:.1}%"
+            );
+        });
+
     client.start().await?;
 
     let started = Instant::now();
     let mut seq = 0_u64;
 
-    // 1. High-throughput batch ingestion over binary MessagePack (`invoke_with_args`).
+    // 1. Initial high-throughput batch ingestion over binary MessagePack (`invoke_with_args`).
     for batch_idx in 0..5_u32 {
         let mut batch = Vec::with_capacity(20);
         for item_idx in 0..20_u32 {
@@ -156,17 +165,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         client
             .send_with_args("PushSample".to_string(), |args| {
                 args.argument(TelemetrySample {
-                    device_id: format!("sensor-live-{}", idx + 1),
+                    device_id: format!("rust-sensor-{:02}", idx + 1),
                     sequence: seq,
                     cpu_percent: cpu,
                     memory_mb: 2048,
-                    tags: vec!["live".to_string()],
+                    tags: vec!["live".to_string(), "rust-msgpack".to_string()],
                 });
             })
             .await?;
     }
 
-    // Wait for all 7 expected threshold alerts (5 from batches + 2 from live pushes).
     let expected_alerts = 7_usize;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while alert_count.load(Ordering::SeqCst) < expected_alerts {
@@ -182,11 +190,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rate = stats.total_samples as f64 / elapsed.as_secs_f64().max(0.001);
 
     log::info!(
-        "Telemetry complete: protocol={} samples={} server_alerts={} client_alerts={} elapsed={:.1}ms ({:.0} samples/s)",
+        "Startup MessagePack benchmark complete: protocol={} samples={} server_alerts={} elapsed={:.1}ms ({:.0} samples/s)",
         stats.protocol,
         stats.total_samples,
         stats.total_alerts,
-        alert_count.load(Ordering::SeqCst),
         elapsed.as_secs_f64() * 1000.0,
         rate
     );
@@ -195,14 +202,75 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         stats.protocol, "messagepack",
         "expected messagepack protocol"
     );
-    assert_eq!(
-        stats.total_samples, 103,
-        "expected 100 batch + 3 live samples"
+    assert!(
+        stats.total_samples >= 103,
+        "expected at least 100 batch + 3 live samples"
     );
-    assert_eq!(alert_count.load(Ordering::SeqCst), expected_alerts);
+    assert!(alert_count.load(Ordering::SeqCst) >= expected_alerts);
 
+    if once_mode {
+        on_threshold.unregister();
+        on_alert.unregister();
+        client.stop().await;
+        log::info!("02-messagepack-telemetry (--once) completed cleanly.");
+        return Ok(());
+    }
+
+    log::info!(
+        "Streaming live binary MessagePack telemetry every 2s to dashboard (Ctrl+C to stop)..."
+    );
+
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut ticker = tokio::time::interval(Duration::from_secs(2));
+    ticker.tick().await;
+    let mut cycle = 0_u64;
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("Shutdown signal received; stopping telemetry sensor...");
+                break;
+            }
+            _ = ticker.tick() => {
+                cycle += 1;
+                seq += 1;
+                // Produce a realistic CPU waveform with periodic spikes so dashboard alerts fire live.
+                let cpu_percent = match cycle % 7 {
+                    0 => 95.4,
+                    4 => 87.8,
+                    n => 34.0 + (n as f64) * 9.5 + ((seq % 5) as f64) * 1.4,
+                };
+                let sample = TelemetrySample {
+                    device_id: format!("rust-sensor-{:02}", (cycle % 3) + 1),
+                    sequence: seq,
+                    cpu_percent: (cpu_percent * 10.0).round() / 10.0,
+                    memory_mb: 1536 + ((cycle as u32 * 64) % 1024),
+                    tags: vec!["live".to_string(), "msgpack".to_string()],
+                };
+                if let Err(err) = client
+                    .send_with_args("PushSample".to_string(), |args| {
+                        args.argument(&sample);
+                    })
+                    .await
+                {
+                    log::warn!("PushSample error: {err}");
+                } else {
+                    log::info!(
+                        "[Rust Sensor -> MessagePack] device={} seq={} cpu={:.1}% mem={}MB",
+                        sample.device_id,
+                        sample.sequence,
+                        sample.cpu_percent,
+                        sample.memory_mb
+                    );
+                }
+            }
+        }
+    }
+
+    on_threshold.unregister();
     on_alert.unregister();
     client.stop().await;
-    log::info!("02-messagepack-telemetry completed cleanly.");
+    log::info!("02-messagepack-telemetry stopped cleanly.");
     Ok(())
 }

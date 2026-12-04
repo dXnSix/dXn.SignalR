@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>02 — Live MessagePack Telemetry Dashboard | dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">dXn.SignalR · Client Example 02</div>
+        <h1>Live MessagePack Telemetry Dashboard</h1>
+      </div>
+      <div class="status-cluster">
+        <span id="proto-badge" class="badge badge-proto">Protocol: messagepack</span>
+        <span id="conn-badge" class="badge badge-idle"><span class="dot"></span>Connecting...</span>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Latest CPU Load</span>
+        <strong id="kpi-cpu" class="kpi-value">--%</strong>
+        <span id="kpi-device" class="muted small">Waiting for Rust sensor...</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Total Samples Ingested</span>
+        <strong id="kpi-samples" class="kpi-value">0</strong>
+        <span class="muted small">Binary MessagePack frames</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Threshold Alerts</span>
+        <strong id="kpi-alerts" class="kpi-value warn-text">0</strong>
+        <span id="kpi-threshold-label" class="muted small">Threshold: 85.0%</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Negotiated Wire Protocol</span>
+        <strong id="kpi-protocol" class="kpi-value ok-text">--</strong>
+        <span class="muted small">PascalCase + camelCase DTOs</span>
+      </div>
+    </section>
+
+    <main class="grid-main">
+      <div class="left-col">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Live CPU % Stream (Rust MessagePack Sensor + Browser)</h2>
+              <p class="muted small">Updating every 2s from the always-running Rust <code>dxn-signalr-client</code> sensor over binary MessagePack.</p>
+            </div>
+            <span class="muted small mono" id="chart-count">0 pts</span>
+          </div>
+          <div class="chart-wrap">
+            <svg id="sparkline" viewBox="0 0 700 220" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="cpuGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45" />
+                  <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02" />
+                </linearGradient>
+              </defs>
+              <line x1="0" y1="55" x2="700" y2="55" class="grid-line" />
+              <line x1="0" y1="110" x2="700" y2="110" class="grid-line" />
+              <line x1="0" y1="165" x2="700" y2="165" class="grid-line" />
+              <line id="threshold-line" x1="0" y1="33" x2="700" y2="33" class="threshold-line" />
+              <polygon id="spark-area" points="" fill="url(#cpuGrad)" />
+              <polyline id="spark-line" points="" fill="none" stroke="#38bdf8" stroke-width="2.5" />
+            </svg>
+            <div class="chart-axis">
+              <span>100%</span>
+              <span>50%</span>
+              <span>0%</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Interactive MessagePack Controls</h2>
+          <div class="controls-grid">
+            <div class="control-box">
+              <h3>Send Batch (<code>IngestBatch</code>)</h3>
+              <div class="inline-row">
+                <label class="small muted">Batch Size
+                  <input id="batch-size" type="number" min="1" max="100" value="15" />
+                </label>
+                <label class="checkbox-row small">
+                  <input id="batch-spike" type="checkbox" checked />
+                  Include 96% spike
+                </label>
+              </div>
+              <button id="send-batch-btn" class="btn btn-primary" type="button" disabled>Send MessagePack Batch</button>
+              <div id="batch-result" class="mono small muted">No browser batch sent yet.</div>
+            </div>
+
+            <div class="control-box">
+              <h3>Alert Threshold (<code>SetAlertThreshold</code>)</h3>
+              <div class="inline-row">
+                <input id="threshold-slider" type="range" min="30" max="98" step="1" value="85" />
+                <span id="threshold-val" class="mono accent">85%</span>
+              </div>
+              <button id="apply-threshold-btn" class="btn btn-secondary" type="button" disabled>Apply Server Threshold</button>
+              <div class="small muted">Applies live to both the Rust sensor &amp; browser pushes.</div>
+            </div>
+
+            <div class="control-box">
+              <h3>Push Single Sample (<code>PushSample</code>)</h3>
+              <div class="inline-row">
+                <input id="sample-device" type="text" value="browser-probe-01" />
+                <input id="sample-cpu" type="number" min="1" max="100" step="0.5" value="91.5" />
+              </div>
+              <button id="push-sample-btn" class="btn" type="button" disabled>Push Sample (Fire &amp; Forget)</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Recent Samples (PascalCase DTOs)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Seq</th>
+                  <th>DeviceId</th>
+                  <th>CpuPercent</th>
+                  <th>MemoryMb</th>
+                  <th>Tags</th>
+                </tr>
+              </thead>
+              <tbody id="samples-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <aside class="panel alerts-panel">
+        <div class="panel-header">
+          <h2>Live Alerts Feed</h2>
+          <button id="clear-alerts-btn" class="btn btn-sm" type="button">Clear</button>
+        </div>
+        <div id="alerts-feed" class="alerts-feed">
+          <div class="muted small">Listening for <code>MetricAlert</code> callbacks...</div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

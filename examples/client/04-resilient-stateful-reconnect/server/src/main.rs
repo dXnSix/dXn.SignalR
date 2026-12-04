@@ -1,22 +1,23 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     future::Future,
     net::SocketAddr,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc, Mutex,
     },
     task::{Context, Poll},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
     body::Body,
-    extract::Request,
-    http::{Method, StatusCode},
+    extract::{Request, State},
+    http::{header, Method, StatusCode},
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
@@ -53,6 +54,21 @@ use tokio::{
 pub struct ServerEvent {
     pub batch: String,
     pub sequence: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RustCycleEvent {
+    pub phase: String,
+    pub connection_id: String,
+    pub detail: String,
+    pub timestamp_ms: u64,
+}
+
+#[derive(Clone)]
+struct StaticAssets {
+    web_root: PathBuf,
+    vendor_dir: PathBuf,
 }
 
 #[derive(Clone, Copy)]
@@ -365,9 +381,31 @@ struct ResilientState {
     token_sockets: Mutex<HashMap<String, u64>>,
     conn_tokens: Mutex<HashMap<String, String>>,
     stateful_sinks: Mutex<HashMap<String, Arc<StatefulFrameSink>>>,
+    rust_cycles: Mutex<VecDeque<RustCycleEvent>>,
+    note_seq: AtomicU32,
 }
 
 impl ResilientState {
+    fn next_note_seq(&self) -> u32 {
+        self.note_seq.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn record_rust_cycle(&self, ev: RustCycleEvent) {
+        let mut guard = self.rust_cycles.lock().expect("rust_cycles");
+        guard.push_front(ev);
+        while guard.len() > 30 {
+            guard.pop_back();
+        }
+    }
+
+    fn rust_cycles(&self) -> Vec<RustCycleEvent> {
+        self.rust_cycles
+            .lock()
+            .expect("rust_cycles")
+            .iter()
+            .cloned()
+            .collect()
+    }
     fn register_socket(&self, id: u64, handle: Arc<TcpAbortHandle>) {
         self.sockets.lock().expect("sockets").insert(id, handle);
     }
@@ -495,6 +533,60 @@ impl ResilientHub {
             tokio::time::sleep(Duration::from_millis(120)).await;
             state.abort_connection_socket(&conn_id);
         });
+    }
+
+    #[hub_method("SendMessage")]
+    pub async fn send_message(
+        &self,
+        ctx: &HubCallerContext,
+        text: String,
+    ) -> Result<ServerEvent, ServerError> {
+        let seq = self.state.next_note_seq();
+        let event = ServerEvent {
+            batch: format!("msg: {text}"),
+            sequence: seq,
+        };
+        let arg = EncodedArg::from_serialize(&event)?;
+        let _ = self
+            .hub_context
+            .clients()
+            .client(ctx.connection_id().to_string())
+            .send_core("ServerEvent", &[arg])
+            .await;
+        Ok(event)
+    }
+
+    #[hub_method("ReportRustCycle")]
+    pub async fn report_rust_cycle(
+        &self,
+        phase: String,
+        connection_id: String,
+        detail: String,
+    ) -> Result<(), ServerError> {
+        let timestamp_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let ev = RustCycleEvent {
+            phase,
+            connection_id,
+            detail,
+            timestamp_ms,
+        };
+        self.state.record_rust_cycle(ev.clone());
+        let arg = EncodedArg::from_serialize(&ev)?;
+        let _ = self
+            .hub_context
+            .clients()
+            .all()
+            .send_core("RustClientLog", &[arg])
+            .await;
+        Ok(())
+    }
+
+    #[hub_method("GetRustHistory")]
+    pub fn get_rust_history(&self) -> Vec<RustCycleEvent> {
+        self.state.rust_cycles()
     }
 }
 
@@ -783,6 +875,67 @@ async fn socket_tracking_middleware(
     resp
 }
 
+fn content_type_for(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn serve_file(path: PathBuf) -> Response {
+    match tokio::task::spawn_blocking(move || std::fs::read(&path).map(|bytes| (path, bytes))).await
+    {
+        Ok(Ok((path, bytes))) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, content_type_for(&path))
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        _ => (StatusCode::NOT_FOUND, "File not found").into_response(),
+    }
+}
+
+async fn serve_index(State(assets): State<StaticAssets>) -> Response {
+    serve_file(assets.web_root.join("index.html")).await
+}
+
+async fn serve_app_js(State(assets): State<StaticAssets>) -> Response {
+    serve_file(assets.web_root.join("app.js")).await
+}
+
+async fn serve_style_css(State(assets): State<StaticAssets>) -> Response {
+    serve_file(assets.web_root.join("style.css")).await
+}
+
+async fn serve_signalr_vendor(State(assets): State<StaticAssets>) -> Response {
+    serve_file(
+        assets
+            .vendor_dir
+            .join("@microsoft")
+            .join("signalr")
+            .join("dist")
+            .join("browser")
+            .join("signalr.min.js"),
+    )
+    .await
+}
+
+async fn serve_msgpack_vendor(State(assets): State<StaticAssets>) -> Response {
+    serve_file(
+        assets
+            .vendor_dir
+            .join("@microsoft")
+            .join("signalr-protocol-msgpack")
+            .join("dist")
+            .join("browser")
+            .join("signalr-protocol-msgpack.min.js"),
+    )
+    .await
+}
+
 fn env_port() -> u16 {
     std::env::var("PORT")
         .ok()
@@ -853,27 +1006,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut stateful_opts = HttpConnectionDispatcherOptions::new();
     stateful_opts.allow_stateful_reconnects = true;
 
-    let app = Router::new()
+    let web_root = std::env::var("WEB_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("web"));
+    let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
+    let assets = StaticAssets {
+        web_root,
+        vendor_dir,
+    };
+
+    let static_router = Router::new()
+        .route("/", get(serve_index))
+        .route("/app.js", get(serve_app_js))
+        .route("/style.css", get(serve_style_css))
+        .route("/vendor/signalr.min.js", get(serve_signalr_vendor))
         .route(
-            "/",
-            get(|| async {
-                Json(serde_json::json!({
-                    "example": "04-resilient-stateful-reconnect",
-                    "status": "ready",
-                    "hubs": ["/resilient", "/standard"],
-                    "health": "/health"
-                }))
-            }),
+            "/vendor/signalr-protocol-msgpack.min.js",
+            get(serve_msgpack_vendor),
         )
+        .with_state(assets);
+
+    let app = Router::new()
         .route(
             "/health",
             get(|| async {
                 Json(serde_json::json!({
                     "status": "ready",
-                    "hubs": ["/resilient", "/standard"]
+                    "hubs": ["/resilient", "/standard"],
+                    "ui": "/"
                 }))
             }),
         )
+        .merge(static_router)
         .map_connection_handler(
             "/resilient",
             http_dispatcher.clone(),
@@ -894,7 +1060,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from(([127, 0, 0, 1], env_port()));
     let listener = TcpListener::bind(addr).await?;
     let bound = listener.local_addr()?;
-    log::info!("resilient-server listening on http://{bound} (hubs: /resilient, /standard)");
+    log::info!("resilient-server listening on http://{bound} (UI: /, hubs: /resilient, /standard)");
 
     let next_socket_id = Arc::new(AtomicU64::new(1));
     let ctrl_c = tokio::signal::ctrl_c();
