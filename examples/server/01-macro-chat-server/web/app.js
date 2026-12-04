@@ -20,48 +20,56 @@
   const messageInput = document.getElementById("messageInput");
   const sendBtn = document.getElementById("sendBtn");
 
+  let connected = false;
   let connectionId = "";
   let currentRoom = null;
-  let displayName = usernameInput.value.trim() || "BrowserUser";
+  let displayName = usernameInput.value.trim() || "RustWebUser";
   const roomCounts = new Map(DEFAULT_ROOMS.map((r) => [r, 0]));
-
-  const connection = new signalR.HubConnectionBuilder()
-    .withUrl("/hubs/chat")
-    .withAutomaticReconnect()
-    .configureLogging(signalR.LogLevel.Information)
-    .build();
-  connection.serverTimeoutInMilliseconds = 120000;
 
   function setStatus(label, cls) {
     connStatusEl.textContent = label;
     connStatusEl.className = `pill ${cls}`;
   }
 
-  function nowTime() {
-    return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  function formatTime(ms) {
+    const d = ms ? new Date(ms) : new Date();
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   }
 
-  function appendEvent(kind, sender, text, tag = "") {
+  function appendEntry(entry) {
     const div = document.createElement("div");
-    div.className = `msg ${kind}`;
-    if (kind === "msg-notice") {
-      div.textContent = `[${nowTime()}] ${text}`;
+    div.className = `msg ${entry.kind}`;
+    if (entry.kind === "msg-notice") {
+      div.textContent = `[${formatTime(entry.timestampMs)}] ${entry.text}`;
     } else {
       const meta = document.createElement("div");
       meta.className = "msg-meta";
       const who = document.createElement("span");
       who.className = "msg-sender";
-      who.textContent = tag ? `${sender} · ${tag}` : sender;
+      who.textContent = entry.tag ? `${entry.sender} · ${entry.tag}` : entry.sender;
       const ts = document.createElement("span");
-      ts.textContent = nowTime();
+      ts.textContent = formatTime(entry.timestampMs);
       meta.append(who, ts);
 
       const body = document.createElement("div");
-      body.textContent = text;
+      body.textContent = entry.text;
       div.append(meta, body);
     }
     chatFeed.appendChild(div);
     chatFeed.scrollTop = chatFeed.scrollHeight;
+  }
+
+  function appendNotice(text) {
+    appendEntry({ kind: "msg-notice", sender: "", text, tag: "", timestampMs: Date.now() });
+  }
+
+  function applyRooms(rooms) {
+    for (const r of DEFAULT_ROOMS) roomCounts.set(r, 0);
+    for (const info of rooms || []) {
+      roomCounts.set(info.name, info.memberCount);
+    }
+    renderRooms();
+    updateRoomHeader();
   }
 
   function renderRooms() {
@@ -82,123 +90,83 @@
     }
   }
 
-  async function refreshRooms() {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
-    try {
-      const rooms = await connection.invoke("GetRooms");
-      for (const r of DEFAULT_ROOMS) roomCounts.set(r, 0);
-      for (const info of rooms) {
-        roomCounts.set(info.name, info.memberCount);
-      }
-      renderRooms();
-      if (currentRoom) {
-        const count = roomCounts.get(currentRoom) ?? 0;
-        activeRoomMeta.textContent = `Joined as ${displayName} · ${count} member(s) online`;
-      }
-    } catch (err) {
-      appendEvent("msg-notice", "", `Failed to load rooms: ${err}`);
+  function updateRoomHeader() {
+    if (currentRoom) {
+      const count = roomCounts.get(currentRoom) ?? 0;
+      activeRoomTitle.textContent = `#${currentRoom}`;
+      activeRoomMeta.textContent = `Joined as ${displayName} · ${count} member(s) online`;
+    } else {
+      activeRoomTitle.textContent = "No room selected";
+      activeRoomMeta.textContent = "Click any room in the sidebar to join";
     }
-  }
-
-  function updateComposerState() {
-    const ready = connection.state === signalR.HubConnectionState.Connected && Boolean(currentRoom);
+    const ready = connected && Boolean(currentRoom);
     messageInput.disabled = !ready;
     sendBtn.disabled = !ready;
     leaveRoomBtn.disabled = !ready;
     messageInput.placeholder = currentRoom
-      ? `Message #${currentRoom} (routed via others_in_group)…`
+      ? `Message #${currentRoom} (sent via Rust dxn-signalr-client)…`
       : "Join a room to send messages…";
+  }
+
+  async function postJson(url, payload) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(body.error || `HTTP ${resp.status}`);
+    }
+    return body;
+  }
+
+  async function refreshRooms() {
+    try {
+      const resp = await fetch("/api/rooms");
+      const data = await resp.json();
+      if (resp.ok) applyRooms(data.rooms);
+    } catch (err) {
+      appendNotice(`Failed to refresh rooms: ${err}`);
+    }
   }
 
   async function joinRoom(roomName) {
     const clean = roomName.trim().replace(/^#/, "");
-    if (!clean || connection.state !== signalR.HubConnectionState.Connected) return;
-    if (currentRoom && currentRoom !== clean) {
-      await leaveCurrentRoom();
-    }
-    if (currentRoom === clean) return;
-
+    if (!clean) return;
     try {
-      const res = await connection.invoke("JoinRoom", clean, displayName);
-      currentRoom = res.room;
-      roomCounts.set(res.room, res.memberCount);
-      activeRoomTitle.textContent = `#${res.room}`;
-      activeRoomMeta.textContent = `Joined as ${displayName} · ${res.memberCount} member(s) online`;
-      updateComposerState();
-      await refreshRooms();
+      const res = await postJson("/api/rooms/join", { room: clean });
+      currentRoom = res.join ? res.join.room : clean;
+      if (res.rooms) applyRooms(res.rooms);
+      updateRoomHeader();
+      renderRooms();
     } catch (err) {
-      appendEvent("msg-notice", "", `JoinRoom failed: ${err}`);
+      appendNotice(`JoinRoom failed: ${err.message}`);
     }
   }
 
   async function leaveCurrentRoom() {
-    if (!currentRoom || connection.state !== signalR.HubConnectionState.Connected) return;
-    const leaving = currentRoom;
+    if (!currentRoom) return;
     try {
-      await connection.invoke("LeaveRoom", leaving, displayName);
+      const res = await postJson("/api/rooms/leave", {});
       currentRoom = null;
-      activeRoomTitle.textContent = "No room selected";
-      activeRoomMeta.textContent = "Click any room in the sidebar to join";
-      updateComposerState();
-      await refreshRooms();
+      if (res.rooms) applyRooms(res.rooms);
+      updateRoomHeader();
+      renderRooms();
     } catch (err) {
-      appendEvent("msg-notice", "", `LeaveRoom failed: ${err}`);
+      appendNotice(`LeaveRoom failed: ${err.message}`);
     }
   }
 
-  connection.on("UserJoined", (room, user) => {
-    appendEvent("msg-notice", "", `${user} joined #${room}`);
-    refreshRooms();
-  });
-
-  connection.on("UserLeft", (room, user) => {
-    appendEvent("msg-notice", "", `${user} left #${room}`);
-    refreshRooms();
-  });
-
-  connection.on("ReceiveMessage", (room, user, text) => {
-    const isRustPeer = user.includes("Rust");
-    appendEvent(isRustPeer ? "msg-rust" : "msg-peer", user, text, `#${room}`);
-  });
-
-  connection.on("RoomNotice", (text) => {
-    appendEvent("msg-notice", "", `Caller notice: ${text}`);
-  });
-
-  connection.on("SystemAnnouncement", (text) => {
-    appendEvent("msg-system", "System Announcement", text, "all_except");
-  });
-
-  connection.onreconnecting(() => {
-    setStatus("Reconnecting…", "pill-warn");
-    updateComposerState();
-  });
-
-  connection.onreconnected(async () => {
-    setStatus("Connected", "pill-ok");
-    connectionId = await connection.invoke("WhoAmI");
-    connIdEl.textContent = connectionId;
-    if (currentRoom) {
-      const target = currentRoom;
-      currentRoom = null;
-      await joinRoom(target);
-    }
-    await refreshRooms();
-  });
-
-  connection.onclose(() => {
-    setStatus("Disconnected", "pill-err");
-    updateComposerState();
-  });
-
-  applyNameBtn.addEventListener("click", () => {
+  applyNameBtn.addEventListener("click", async () => {
     const next = usernameInput.value.trim();
     if (!next) return;
-    displayName = next;
-    appendEvent("msg-notice", "", `Display name updated to "${displayName}"`);
-    if (currentRoom) {
-      const count = roomCounts.get(currentRoom) ?? 0;
-      activeRoomMeta.textContent = `Joined as ${displayName} · ${count} member(s) online`;
+    try {
+      const res = await postJson("/api/name", { displayName: next });
+      displayName = res.displayName;
+      updateRoomHeader();
+    } catch (err) {
+      appendNotice(`Rename failed: ${err.message}`);
     }
   });
 
@@ -218,41 +186,76 @@
     const text = messageInput.value.trim();
     if (!text || !currentRoom) return;
     messageInput.value = "";
-    appendEvent("msg-self", displayName, text, `#${currentRoom}`);
     try {
-      await connection.invoke("SendToRoom", currentRoom, displayName, text);
+      await postJson("/api/messages", { text });
     } catch (err) {
-      appendEvent("msg-notice", "", `SendToRoom failed: ${err}`);
+      appendNotice(`SendToRoom failed: ${err.message}`);
     }
   });
 
   announceForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = announceInput.value.trim();
-    if (!text || connection.state !== signalR.HubConnectionState.Connected) return;
+    if (!text) return;
     announceInput.value = "";
-    const excludedId = excludeSelfCheck.checked ? connectionId : "";
     try {
-      await connection.invoke("BroadcastExcept", excludedId, text);
-      if (excludeSelfCheck.checked) {
-        appendEvent("msg-notice", "", `Sent BroadcastExcept excluding your own connection (${excludedId}).`);
-      }
+      await postJson("/api/announce", {
+        text,
+        excludeSelf: excludeSelfCheck.checked,
+      });
     } catch (err) {
-      appendEvent("msg-notice", "", `BroadcastExcept failed: ${err}`);
+      appendNotice(`BroadcastExcept failed: ${err.message}`);
     }
   });
+
+  function connectEvents() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "chat" && msg.entry) {
+          appendEntry(msg.entry);
+        } else if (msg.type === "rooms") {
+          applyRooms(msg.rooms);
+        } else if (msg.type === "state") {
+          connected = Boolean(msg.connected);
+          connectionId = msg.connectionId || "";
+          displayName = msg.displayName || displayName;
+          currentRoom = msg.currentRoom || null;
+          connIdEl.textContent = connectionId || "—";
+          usernameInput.value = displayName;
+          setStatus(connected ? "Connected (Rust Client)" : "Disconnected", connected ? "pill-ok" : "pill-err");
+          renderRooms();
+          updateRoomHeader();
+        }
+      } catch (_) {}
+    };
+    es.onerror = () => {
+      setStatus("Reconnecting SSE…", "pill-warn");
+    };
+  }
 
   async function boot() {
     renderRooms();
     try {
-      await connection.start();
-      setStatus("Connected", "pill-ok");
-      connectionId = await connection.invoke("WhoAmI");
-      connIdEl.textContent = connectionId;
-      await joinRoom("rust-room");
+      const resp = await fetch("/api/state");
+      const state = await resp.json();
+      connected = Boolean(state.connected);
+      connectionId = state.connectionId || "";
+      displayName = state.displayName || "RustWebUser";
+      currentRoom = state.currentRoom || null;
+      connIdEl.textContent = connectionId || "—";
+      usernameInput.value = displayName;
+      setStatus(connected ? "Connected (Rust Client)" : "Disconnected", connected ? "pill-ok" : "pill-err");
+      chatFeed.innerHTML = "";
+      for (const entry of state.history || []) {
+        appendEntry(entry);
+      }
+      applyRooms(state.rooms || []);
+      connectEvents();
     } catch (err) {
-      setStatus("Connection Failed", "pill-err");
-      appendEvent("msg-notice", "", `Could not connect to /hubs/chat: ${err}`);
+      setStatus("Client UI Offline", "pill-err");
+      appendNotice(`Failed to load /api/state: ${err}`);
     }
   }
 

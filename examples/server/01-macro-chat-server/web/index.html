@@ -3,19 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>01 — Macro Chat Server · dXn.SignalR</title>
+  <title>01 — Macro Chat Client · dXn.SignalR</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge">01 · #[hub] + #[hub_client]</span>
-        <h1>Macro Chat Server</h1>
+        <span class="badge">01 · Rust dxn-signalr-client → #[hub] + #[hub_client]</span>
+        <h1>Macro Chat Client UI</h1>
       </div>
       <div class="status-cluster">
         <span id="connStatus" class="pill pill-warn">Connecting…</span>
-        <span class="meta">Connection: <code id="connId">—</code></span>
+        <span class="meta">Rust Connection: <code id="connId">—</code></span>
       </div>
     </header>
 
@@ -26,13 +26,13 @@
           <label class="field">
             <span>Display Name</span>
             <div class="inline-row">
-              <input id="usernameInput" type="text" value="BrowserUser" maxlength="32" />
+              <input id="usernameInput" type="text" value="RustWebUser" maxlength="32" />
               <button id="applyNameBtn" class="btn btn-secondary">Apply</button>
             </div>
           </label>
           <p class="hint">
-            Rust peer <strong>Alice (Rust)</strong> stays online in <code>#rust-room</code> and
-            replies live to your messages.
+            Actions call the local Rust <code>dxn-signalr-client</code> process, which talks to
+            <code>macro-chat-server</code> alongside live Rust peer <strong>Alice (Rust)</strong>.
           </p>
         </section>
 
@@ -50,7 +50,7 @@
 
         <section class="panel">
           <h2>System Announcement</h2>
-          <p class="hint">Calls <code>BroadcastExcept</code> (<code>clients.all_except</code>).</p>
+          <p class="hint">Calls <code>BroadcastExcept</code> (<code>clients.all_except</code>) via Rust client.</p>
           <form id="announceForm" class="stack-sm">
             <input id="announceInput" type="text" placeholder="Announcement message…" required />
             <label class="checkbox-row">
@@ -66,7 +66,7 @@
         <div class="chat-header">
           <div>
             <h2 id="activeRoomTitle">#rust-room</h2>
-            <span id="activeRoomMeta" class="meta">Not joined yet</span>
+            <span id="activeRoomMeta" class="meta">Loading Rust client state…</span>
           </div>
           <div class="inline-row">
             <button id="leaveRoomBtn" class="btn btn-danger" disabled>Leave Room</button>
@@ -79,7 +79,7 @@
           <input
             id="messageInput"
             type="text"
-            placeholder="Message #rust-room (sent via others_in_group)…"
+            placeholder="Message #rust-room (sent by Rust dxn-signalr-client)…"
             autocomplete="off"
             disabled
           />
@@ -89,7 +89,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -3,27 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>03 — Upload Streaming &amp; Client Results · dXn.SignalR</title>
+  <title>03 — Upload Streaming &amp; Client Results Client · dXn.SignalR</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge">03 · ClientStreamReceiver + SingleClientProxy::invoke_core</span>
+        <span class="badge">03 · Rust dxn-signalr-client → ClientStreamReceiver + invoke_core</span>
         <h1>Upload Stream &amp; Worker Approval Console</h1>
       </div>
       <div class="status-cluster">
         <span id="connStatus" class="pill pill-warn">Connecting…</span>
-        <span class="meta">Worker: <code id="selfConnId">—</code></span>
+        <span class="meta">Rust Worker: <code id="selfConnId">—</code></span>
       </div>
     </header>
 
     <section id="approvalBanner" class="approval-banner hidden" role="alert">
       <div>
-        <span class="banner-tag">INCOMING SERVER RPC · ConfirmBatch</span>
+        <span class="banner-tag">INCOMING SERVER RPC · ConfirmBatch (on Rust dxn-signalr-client)</span>
         <h2 id="approvalTitle">Server requests approval for batch</h2>
-        <p id="approvalDetails" class="meta">Respond to complete <code>SingleClientProxy::invoke_core</code> on the server.</p>
+        <p id="approvalDetails" class="meta">Respond to complete <code>ctx.complete(WorkerAck)</code> in Rust and resolve <code>SingleClientProxy::invoke_core</code> on the server.</p>
       </div>
       <div class="banner-actions">
         <button id="approveRpcBtn" class="btn btn-success" type="button">Approve Batch</button>
@@ -35,13 +35,13 @@
       <article class="panel">
         <h2>1. Telemetry Upload Stream (<code>IngestReadings</code>)</h2>
         <p class="hint">
-          Streams <code>TelemetrySample</code> items from this browser using <code>signalR.Subject</code>
-          into the server's <code>ClientStreamReceiver</code>.
+          Streams <code>TelemetrySample</code> items from the local Rust <code>dxn-signalr-client</code>
+          (<code>args.stream(...)</code>) into the server's <code>ClientStreamReceiver</code>.
         </p>
         <div class="form-grid mt-sm">
           <label class="field">
             <span>Sensor ID</span>
-            <input id="sensorIdInput" type="text" value="browser-rack-01" />
+            <input id="sensorIdInput" type="text" value="rust-console-rack-01" />
           </label>
           <label class="field">
             <span>Sample Count (<strong id="sampleCountVal">25</strong>)</span>
@@ -65,7 +65,7 @@
       <article class="panel">
         <h2>2. Chunked File Upload (<code>UploadChunks</code>)</h2>
         <p class="hint">
-          Combines a positional <code>fileName</code> argument with a streamed sequence of text chunks
+          Combines a positional <code>fileName</code> argument with a Rust upload stream of text chunks
           and returns an aggregated byte count &amp; checksum.
         </p>
         <div class="stack-sm mt-sm">
@@ -101,8 +101,8 @@ chunk-05:footer crc=verified</textarea>
         </div>
         <p class="hint">
           Trigger a live server-initiated <code>ConfirmBatch</code> or <code>HealthCheck</code> RPC
-          targeting either <strong>this browser</strong> (opens interactive Approve/Reject banner above)
-          or the always-running Rust worker <strong><code>edge-worker-01</code></strong>.
+          targeting either <strong><code>console-worker-rust</code></strong> (opens the interactive
+          Approve/Reject banner above) or the autonomous Rust worker <strong><code>edge-worker-01</code></strong>.
         </p>
         <div class="form-grid mt-sm">
           <label class="field">
@@ -127,13 +127,12 @@ chunk-05:footer crc=verified</textarea>
 
       <article class="panel">
         <h2>4. Live Hub Activity</h2>
-        <p class="hint">Shows uploads from both your browser and the always-running Rust companion worker.</p>
+        <p class="hint">Real-time SignalR events received by Rust <code>dxn-signalr-client</code> and streamed via SSE.</p>
         <div id="activityLog" class="log-box mt-sm"></div>
       </article>
     </section>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

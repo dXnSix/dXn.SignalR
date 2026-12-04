@@ -3,27 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>05 — JWT Auth &amp; POST /refresh Elevation · dXn.SignalR</title>
+  <title>05 — JWT Auth &amp; POST /refresh Elevation Client · dXn.SignalR</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge">05 · Bearer JWT + Policies + POST /refresh</span>
+        <span class="badge">05 · Rust dxn-signalr-client → Bearer JWT + Policies + POST /refresh</span>
         <h1>JWT Auth &amp; Live Elevation Console</h1>
       </div>
       <div class="status-cluster">
-        <span id="connStatus" class="pill pill-muted">Disconnected</span>
+        <span id="connStatus" class="pill pill-muted">Loading…</span>
         <span id="roleBadge" class="pill pill-muted">Role: —</span>
       </div>
     </header>
 
     <section class="grid-two">
       <article class="panel">
-        <h2>1. Mint HS256 JWT &amp; Connect</h2>
+        <h2>1. Mint HS256 JWT &amp; Connect Rust Client</h2>
         <p class="hint">
-          Mint a Reader (<code>User</code>) or <code>Admin</code> JWT from <code>POST /auth/token</code>
+          Mint a Reader (<code>User</code>) or <code>Admin</code> JWT from the backend
+          <code>POST /auth/token</code> and connect the local Rust <code>dxn-signalr-client</code>,
           or connect anonymously to compare policy enforcement.
         </p>
         <div class="form-row mt-sm">
@@ -54,7 +55,7 @@
       <article class="panel panel-highlight">
         <h2>2. Live Elevation via <code>POST /hubs/enterprise/refresh</code></h2>
         <p class="hint">
-          Upgrade a live <strong>Reader (User)</strong> WebSocket straight to <strong>Admin</strong>
+          Upgrade the live <strong>Reader (User)</strong> Rust SignalR WebSocket straight to <strong>Admin</strong>
           WITHOUT reconnecting! Sends <code>X-SignalR-Connection-Token</code> + a new gen+1 Bearer JWT,
           firing <code>OnAuthenticationRefresh</code> and <code>Hub::on_authentication_refreshed</code>.
         </p>
@@ -70,7 +71,7 @@
           <button id="test400Btn" class="btn btn-warn" type="button" disabled>Test 400 (Query-Only ?id=)</button>
           <button id="test403Btn" class="btn btn-warn" type="button" disabled>Test 403 (Cross-User JWT)</button>
         </div>
-        <pre id="refreshOutput" class="code-out mt-sm">Connect as Reader (User), try BroadcastAdminAlert (denied), then click Elevate to Admin!</pre>
+        <pre id="refreshOutput" class="code-out mt-sm">Connected as Reader (User) — try BroadcastAdminAlert (denied), then click Elevate to Admin!</pre>
       </article>
     </section>
 
@@ -119,15 +120,14 @@
       <article class="panel">
         <h2>4. Live Security &amp; Push Feed</h2>
         <p class="hint">
-          Rust peers <code>alice</code> (Admin) and <code>bob</code> (User) stay connected; sending a
-          <code>NotifyUser</code> to <code>bob</code> triggers an instant reply back to your user ID!
+          Events received by the Rust <code>dxn-signalr-client</code> (and pushed via SSE). Rust peer
+          <code>bob</code> stays connected and replies instantly to any <code>NotifyUser</code> you send!
         </p>
         <div id="eventLog" class="log-box mt-sm"></div>
       </article>
     </section>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

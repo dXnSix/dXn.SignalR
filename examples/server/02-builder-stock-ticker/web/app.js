@@ -28,10 +28,6 @@
   const eventLogEl = document.getElementById("eventLog");
 
   let activeProtocol = "json";
-  let connection = null;
-  let activeStreamSub = null;
-  let statsTimer = null;
-
   const market = new Map();
   const cardRefs = new Map();
 
@@ -118,11 +114,27 @@
     refs.rangeEl.textContent = `L ${formatPrice(symbol, min)} · H ${formatPrice(symbol, max)}`;
   }
 
+  function renderCard(symbol, state, flashUp) {
+    const refs = cardRefs.get(symbol);
+    if (!refs || state.last === null) return;
+    const pct = state.open ? ((state.last - state.open) / state.open) * 100 : 0;
+    refs.priceEl.textContent = formatPrice(symbol, state.last);
+    refs.deltaEl.textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+    refs.deltaEl.className = `delta-pill ${pct > 0 ? "delta-up" : pct < 0 ? "delta-down" : "delta-flat"}`;
+    refs.seqEl.textContent = `Seq #${state.seq}`;
+    updateSparkline(symbol, state, refs, pct >= 0);
+
+    if (flashUp !== null) {
+      refs.card.classList.remove("flash-up", "flash-down");
+      void refs.card.offsetWidth;
+      refs.card.classList.add(flashUp ? "flash-up" : "flash-down");
+    }
+  }
+
   function handleQuote(quote) {
     const sym = quote.symbol;
     const state = market.get(sym);
-    const refs = cardRefs.get(sym);
-    if (!state || !refs) return;
+    if (!state) return;
 
     const prev = state.last;
     if (state.open === null) state.open = quote.price;
@@ -133,159 +145,155 @@
 
     const pct = state.open ? ((quote.price - state.open) / state.open) * 100 : 0;
     const up = prev === null ? pct >= 0 : quote.price >= prev;
-
-    refs.priceEl.textContent = formatPrice(sym, quote.price);
-    refs.deltaEl.textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
-    refs.deltaEl.className = `delta-pill ${pct > 0 ? "delta-up" : pct < 0 ? "delta-down" : "delta-flat"}`;
-    refs.seqEl.textContent = `Seq #${quote.sequence}`;
-    updateSparkline(sym, state, refs, pct >= 0);
-
-    refs.card.classList.remove("flash-up", "flash-down");
-    void refs.card.offsetWidth;
-    refs.card.classList.add(up ? "flash-up" : "flash-down");
+    renderCard(sym, state, up);
   }
 
-  async function refreshStats() {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    try {
-      const stats = await connection.invoke("GetStats");
-      statTicksEl.textContent = stats.broadcastTicks.toLocaleString();
-      statStreamsEl.textContent = `${stats.startedStreams} / ${stats.canceledStreams}`;
-      statFramesEl.textContent = `${stats.jsonFrameBytes} B vs ${stats.messagepackFrameBytes} B`;
-    } catch (_) {}
+  function applyStats(stats) {
+    if (!stats) return;
+    statTicksEl.textContent = stats.broadcastTicks.toLocaleString();
+    statStreamsEl.textContent = `${stats.startedStreams} / ${stats.canceledStreams}`;
+    statFramesEl.textContent = `${stats.jsonFrameBytes} B vs ${stats.messagepackFrameBytes} B`;
   }
 
-  function stopActiveStream(logMsg = false) {
-    if (activeStreamSub) {
-      activeStreamSub.dispose();
-      activeStreamSub = null;
-      streamBadgeEl.textContent = "Canceled";
-      streamBadgeEl.className = "pill pill-warn";
-      startStreamBtn.disabled = false;
-      cancelStreamBtn.disabled = true;
-      if (logMsg) {
-        addTapeLine(streamTapeEl, "Sent CancelInvocation — server drops LiveQuoteStream.", "down");
-        setTimeout(refreshStats, 150);
-      }
-    }
-  }
-
-  async function connectWithProtocol(proto) {
-    stopActiveStream(false);
-    if (statsTimer) {
-      clearInterval(statsTimer);
-      statsTimer = null;
-    }
-    if (connection) {
-      try { await connection.stop(); } catch (_) {}
-    }
-
+  function applyProtocol(proto, connected) {
     activeProtocol = proto;
     protoJsonBtn.classList.toggle("active", proto === "json");
     protoMsgpackBtn.classList.toggle("active", proto === "messagepack");
     statProtocolEl.textContent = proto === "messagepack" ? "MessagePack (Binary)" : "JSON (Text)";
-    connStatusEl.textContent = `Connecting (${proto})…`;
-    connStatusEl.className = "pill pill-warn";
+    connStatusEl.textContent = connected ? `Connected · ${proto.toUpperCase()} (Rust)` : "Disconnected";
+    connStatusEl.className = `pill ${connected ? "pill-ok" : "pill-err"}`;
+  }
 
-    const builder = new signalR.HubConnectionBuilder()
-      .withUrl("/hubs/ticker")
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Warning);
+  function applyStreamStatus(active, label) {
+    streamBadgeEl.textContent = label || (active ? "Streaming" : "Idle");
+    streamBadgeEl.className = `pill ${active ? "pill-ok" : label === "Canceled" ? "pill-warn" : "pill-muted"}`;
+    startStreamBtn.disabled = active;
+    cancelStreamBtn.disabled = !active;
+  }
 
-    if (proto === "messagepack") {
-      builder.withHubProtocol(new signalR.protocols.msgpack.MessagePackHubProtocol());
-    }
-
-    connection = builder.build();
-    connection.on("MarketTick", handleQuote);
-    connection.onclose(() => {
-      connStatusEl.textContent = "Disconnected";
-      connStatusEl.className = "pill pill-err";
+  async function postJson(url, payload) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+    return body;
+  }
 
+  async function switchProtocol(proto) {
+    if (proto === activeProtocol) return;
+    connStatusEl.textContent = `Switching to ${proto}…`;
+    connStatusEl.className = "pill pill-warn";
     try {
-      await connection.start();
-      connStatusEl.textContent = `Connected · ${proto.toUpperCase()}`;
-      connStatusEl.className = "pill pill-ok";
-      addTapeLine(eventLogEl, `Connected to /hubs/ticker using ${proto.toUpperCase()} protocol.`, "up");
-
-      for (const item of FEATURED) {
-        const quote = await connection.invoke("GetQuote", item.symbol);
-        handleQuote(quote);
-      }
-      await refreshStats();
-      statsTimer = setInterval(refreshStats, 1500);
+      const state = await postJson("/api/protocol", { protocol: proto });
+      applyProtocol(state.protocol, state.connected);
+      applyStats(state.stats);
+      applyStreamStatus(state.streamActive, state.streamActive ? `Streaming ${state.streamSymbol}` : "Idle");
     } catch (err) {
-      connStatusEl.textContent = "Failed";
+      connStatusEl.textContent = "Switch Failed";
       connStatusEl.className = "pill pill-err";
-      addTapeLine(eventLogEl, `Connection failed: ${err}`, "down");
+      addTapeLine(eventLogEl, `Protocol switch failed: ${err.message}`, "down");
     }
   }
 
   async function triggerShock(deltaPct) {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
     const symbol = shockSymbolSelect.value;
     try {
-      const quote = await connection.invoke("TriggerMarketShock", symbol, Number(deltaPct));
-      addTapeLine(
-        eventLogEl,
-        `Shock ${symbol} (${deltaPct >= 0 ? "+" : ""}${deltaPct}%) -> ${formatPrice(symbol, quote.price)} (seq=${quote.sequence})`,
-        deltaPct >= 0 ? "up" : "down"
-      );
-      await refreshStats();
+      const res = await postJson("/api/shock", { symbol, deltaPercent: Number(deltaPct) });
+      if (res.quote) handleQuote(res.quote);
+      if (res.stats) applyStats(res.stats);
     } catch (err) {
-      addTapeLine(eventLogEl, `TriggerMarketShock failed: ${err}`, "down");
+      addTapeLine(eventLogEl, `TriggerMarketShock failed: ${err.message}`, "down");
     }
   }
 
-  protoJsonBtn.addEventListener("click", () => {
-    if (activeProtocol !== "json") connectWithProtocol("json");
-  });
-  protoMsgpackBtn.addEventListener("click", () => {
-    if (activeProtocol !== "messagepack") connectWithProtocol("messagepack");
-  });
+  protoJsonBtn.addEventListener("click", () => switchProtocol("json"));
+  protoMsgpackBtn.addEventListener("click", () => switchProtocol("messagepack"));
 
-  startStreamBtn.addEventListener("click", () => {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    stopActiveStream(false);
+  startStreamBtn.addEventListener("click", async () => {
     const symbol = streamSymbolSelect.value;
-    streamBadgeEl.textContent = `Streaming ${symbol}`;
-    streamBadgeEl.className = "pill pill-ok";
-    startStreamBtn.disabled = true;
-    cancelStreamBtn.disabled = false;
-    addTapeLine(streamTapeEl, `Subscribed to StreamQuotes("${symbol}", 500, 250ms)…`, "muted");
-
-    activeStreamSub = connection.stream("StreamQuotes", symbol, 500, 250).subscribe({
-      next: (quote) => {
-        addTapeLine(streamTapeEl, `${quote.symbol} @ ${formatPrice(quote.symbol, quote.price)} (seq=${quote.sequence})`, "up");
-        handleQuote(quote);
-      },
-      complete: () => {
-        activeStreamSub = null;
-        streamBadgeEl.textContent = "Completed";
-        streamBadgeEl.className = "pill pill-muted";
-        startStreamBtn.disabled = false;
-        cancelStreamBtn.disabled = true;
-        addTapeLine(streamTapeEl, `StreamQuotes("${symbol}") completed normally.`, "muted");
-        refreshStats();
-      },
-      error: (err) => {
-        activeStreamSub = null;
-        streamBadgeEl.textContent = "Error";
-        streamBadgeEl.className = "pill pill-err";
-        startStreamBtn.disabled = false;
-        cancelStreamBtn.disabled = true;
-        addTapeLine(streamTapeEl, `Stream error: ${err}`, "down");
-      },
-    });
-    setTimeout(refreshStats, 150);
+    try {
+      const res = await postJson("/api/stream/start", { symbol, maxItems: 500, intervalMs: 250 });
+      applyStreamStatus(true, `Streaming ${symbol}`);
+      if (res.stats) applyStats(res.stats);
+    } catch (err) {
+      addTapeLine(streamTapeEl, `Start StreamQuotes failed: ${err.message}`, "down");
+    }
   });
 
-  cancelStreamBtn.addEventListener("click", () => stopActiveStream(true));
+  cancelStreamBtn.addEventListener("click", async () => {
+    try {
+      const res = await postJson("/api/stream/cancel", {});
+      applyStreamStatus(false, "Canceled");
+      if (res.stats) applyStats(res.stats);
+    } catch (err) {
+      addTapeLine(streamTapeEl, `Cancel stream failed: ${err.message}`, "down");
+    }
+  });
+
   shockSurgeBtn.addEventListener("click", () => triggerShock(5));
   shockDropBtn.addEventListener("click", () => triggerShock(-5));
   shockCustomBtn.addEventListener("click", () => triggerShock(parseFloat(shockPctInput.value) || 0));
 
-  buildCards();
-  connectWithProtocol("json");
+  function connectEvents() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "tick" && msg.quote) {
+          handleQuote(msg.quote);
+        } else if (msg.type === "streamItem" && msg.quote) {
+          addTapeLine(
+            streamTapeEl,
+            `${msg.quote.symbol} @ ${formatPrice(msg.quote.symbol, msg.quote.price)} (seq=${msg.quote.sequence})`,
+            "up"
+          );
+          handleQuote(msg.quote);
+        } else if (msg.type === "streamStatus") {
+          applyStreamStatus(Boolean(msg.active), msg.status);
+          if (msg.message) {
+            addTapeLine(streamTapeEl, msg.message, msg.active ? "muted" : "down");
+          }
+        } else if (msg.type === "stats" && msg.stats) {
+          applyStats(msg.stats);
+        } else if (msg.type === "protocol") {
+          applyProtocol(msg.protocol, Boolean(msg.connected));
+        } else if (msg.type === "log") {
+          addTapeLine(eventLogEl, msg.text, msg.level || "");
+        }
+      } catch (_) {}
+    };
+  }
+
+  async function boot() {
+    buildCards();
+    try {
+      const resp = await fetch("/api/state");
+      const state = await resp.json();
+      applyProtocol(state.protocol || "json", Boolean(state.connected));
+      applyStats(state.stats);
+      applyStreamStatus(
+        Boolean(state.streamActive),
+        state.streamActive ? `Streaming ${state.streamSymbol}` : "Idle"
+      );
+      for (const [sym, hist] of Object.entries(state.quotes || {})) {
+        const entry = market.get(sym);
+        if (!entry) continue;
+        entry.open = hist.open;
+        entry.last = hist.last;
+        entry.seq = hist.sequence;
+        entry.history = Array.isArray(hist.history) ? hist.history.slice(-MAX_HISTORY) : [];
+        renderCard(sym, entry, null);
+      }
+      connectEvents();
+    } catch (err) {
+      connStatusEl.textContent = "Client UI Offline";
+      connStatusEl.className = "pill pill-err";
+      addTapeLine(eventLogEl, `Failed to load /api/state: ${err}`, "down");
+    }
+  }
+
+  boot();
 })();

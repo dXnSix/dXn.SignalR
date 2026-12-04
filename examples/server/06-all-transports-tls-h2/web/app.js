@@ -3,7 +3,9 @@
   const latencyBadgeEl = document.getElementById("latencyBadge");
   const transportBtns = Array.from(document.querySelectorAll("[data-transport]"));
   const protoBtns = Array.from(document.querySelectorAll("[data-proto]"));
+  const stackBtns = Array.from(document.querySelectorAll("[data-stack]"));
   const protoMsgpackBtn = document.getElementById("protoMsgpackBtn");
+  const stackTlsH2Btn = document.getElementById("stackTlsH2Btn");
   const statefulToggle = document.getElementById("statefulToggle");
   const reconnectBtn = document.getElementById("reconnectBtn");
   const transportHint = document.getElementById("transportHint");
@@ -32,7 +34,8 @@
 
   let selectedTransport = "WebSockets";
   let selectedProto = "json";
-  let connection = null;
+  let useTlsH2 = true;
+  let tlsAvailable = true;
 
   function logLine(text, cls = "") {
     const div = document.createElement("div");
@@ -53,16 +56,63 @@
     protoMsgpackBtn.disabled = selectedTransport === "ServerSentEvents";
     protoBtns.forEach((b) => b.classList.toggle("active", b.dataset.proto === selectedProto));
 
+    stackTlsH2Btn.disabled = !tlsAvailable;
+    if (!tlsAvailable) useTlsH2 = false;
+    const activeStack = useTlsH2 ? "tls_h2" : "http1";
+    stackBtns.forEach((b) => b.classList.toggle("active", b.dataset.stack === activeStack));
+
     if (selectedTransport === "ServerSentEvents") {
       transportHint.textContent =
         "Server-Sent Events (SSE) is text-only per the SignalR spec, so JSON protocol is automatically selected.";
     } else if (selectedTransport === "LongPolling") {
       transportHint.textContent =
-        "Long Polling supports both JSON (Text) and MessagePack (Binary), issuing HTTP GET/POST requests and DELETE on disconnect.";
+        "Long Polling supports both JSON (Text) and MessagePack (Binary) over HTTP/1.1 or HTTPS/HTTP2, issuing DELETE on disconnect.";
+    } else if (useTlsH2) {
+      transportHint.textContent =
+        "Rust dxn-signalr-client connects over rustls TLS + HTTP/2 Extended CONNECT (RFC 8441) WebSockets using the Aspire ephemeral CA!";
     } else {
       transportHint.textContent =
-        "WebSockets supports full-duplex JSON & MessagePack framing plus optional Stateful Reconnect (Sequence/Ack replay).";
+        "WebSockets over HTTP/1.1 Upgrade supports full-duplex JSON & MessagePack framing plus optional Stateful Reconnect.";
     }
+  }
+
+  function applyState(st) {
+    if (typeof st.tlsAvailable === "boolean") {
+      tlsAvailable = st.tlsAvailable;
+    }
+    selectedTransport = st.transport || selectedTransport;
+    selectedProto = st.protocol || selectedProto;
+    useTlsH2 = Boolean(st.useTlsH2);
+    statefulToggle.checked = Boolean(st.statefulReconnect);
+    syncButtons();
+
+    const stackTag = useTlsH2 ? "TLS/H2" : "HTTP/1.1";
+    connStatusEl.textContent = st.connected
+      ? `Connected · ${selectedTransport} (${stackTag})`
+      : "Disconnected";
+    connStatusEl.className = `pill ${st.connected ? "pill-ok" : "pill-err"}`;
+
+    if (st.details) {
+      statTransport.textContent = `${st.details.transport} (${stackTag})`;
+      statFormat.textContent = `${st.details.transferFormat} (${selectedProto.toUpperCase()})`;
+      statStateful.textContent = st.details.statefulReconnect ? "Enabled (Sequence/Ack)" : "Disabled";
+      infoConnId.textContent = st.details.connectionId || "—";
+    }
+    statCounter.textContent = String(st.counter ?? 0);
+    if (typeof st.lastRttMs === "number") {
+      latencyBadgeEl.textContent = `RTT: ${st.lastRttMs.toFixed(2)} ms`;
+    }
+  }
+
+  async function postJson(url, payload) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+    return body;
   }
 
   async function refreshServerInfo() {
@@ -80,83 +130,30 @@
     } catch (_) {}
   }
 
-  async function inspectCurrent() {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    const t0 = performance.now();
-    const details = await connection.invoke("InspectConnection");
-    const ms = (performance.now() - t0).toFixed(2);
-    statTransport.textContent = details.transport;
-    statFormat.textContent = `${details.transferFormat} (${selectedProto.toUpperCase()})`;
-    statStateful.textContent = details.statefulReconnect ? "Enabled (Sequence/Ack)" : "Disabled";
-    infoConnId.textContent = details.connectionId;
-    latencyBadgeEl.textContent = `RTT: ${ms} ms`;
-    logLine(
-      `InspectConnection => transport=${details.transport}, format=${details.transferFormat}, stateful=${details.statefulReconnect} (${ms} ms)`,
-      "ok"
-    );
-    await refreshServerInfo();
-  }
-
-  async function connect() {
-    if (connection) {
-      try { await connection.stop(); } catch (_) {}
-      connection = null;
-    }
-
+  async function reconnect() {
     syncButtons();
     connStatusEl.textContent = `Connecting (${selectedTransport})…`;
     connStatusEl.className = "pill pill-warn";
-    statCounter.textContent = "0";
-
-    const transportMap = {
-      WebSockets: signalR.HttpTransportType.WebSockets,
-      ServerSentEvents: signalR.HttpTransportType.ServerSentEvents,
-      LongPolling: signalR.HttpTransportType.LongPolling,
-    };
-
-    const builder = new signalR.HubConnectionBuilder()
-      .withUrl("/hubs/transport", {
-        transport: transportMap[selectedTransport],
-      })
-      .configureLogging(signalR.LogLevel.Warning);
-
-    if (selectedProto === "messagepack") {
-      builder.withHubProtocol(new signalR.protocols.msgpack.MessagePackHubProtocol());
-    }
-    if (statefulToggle.checked) {
-      builder.withStatefulReconnect();
-    }
-
-    connection = builder.build();
-    connection.serverTimeoutInMilliseconds = 120000;
-    connection.on("Broadcast", (sender, text) => {
-      logLine(`[Broadcast] ${sender}: ${text}`, "accent");
-    });
-    connection.onclose(() => {
-      connStatusEl.textContent = "Disconnected";
-      connStatusEl.className = "pill pill-err";
-      refreshServerInfo();
-    });
-
     try {
-      const t0 = performance.now();
-      await connection.start();
-      const connectMs = Math.round(performance.now() - t0);
-      connStatusEl.textContent = `Connected · ${selectedTransport}`;
-      connStatusEl.className = "pill pill-ok";
-      logLine(`Connected via ${selectedTransport} (${selectedProto.toUpperCase()}) in ${connectMs} ms`, "ok");
-      await inspectCurrent();
+      const state = await postJson("/api/connect", {
+        transport: selectedTransport,
+        protocol: selectedProto,
+        useTlsH2,
+        statefulReconnect: statefulToggle.checked,
+      });
+      applyState(state);
+      await refreshServerInfo();
     } catch (err) {
       connStatusEl.textContent = "Failed";
       connStatusEl.className = "pill pill-err";
-      logLine(`Connect failed: ${err}`, "err");
+      logLine(`Connect failed: ${err.message}`, "err");
     }
   }
 
   transportBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       selectedTransport = btn.dataset.transport;
-      connect();
+      reconnect();
     });
   });
 
@@ -164,54 +161,92 @@
     btn.addEventListener("click", () => {
       if (btn.disabled) return;
       selectedProto = btn.dataset.proto;
-      connect();
+      reconnect();
     });
   });
 
-  statefulToggle.addEventListener("change", connect);
-  reconnectBtn.addEventListener("click", connect);
+  stackBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      useTlsH2 = btn.dataset.stack === "tls_h2";
+      reconnect();
+    });
+  });
+
+  statefulToggle.addEventListener("change", reconnect);
+  reconnectBtn.addEventListener("click", reconnect);
   refreshInfoBtn.addEventListener("click", refreshServerInfo);
-  inspectBtn.addEventListener("click", inspectCurrent);
+
+  inspectBtn.addEventListener("click", async () => {
+    try {
+      await postJson("/api/inspect", {});
+      await refreshServerInfo();
+    } catch (err) {
+      logLine(`InspectConnection failed: ${err.message}`, "err");
+    }
+  });
 
   echoForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    const msg = echoInput.value || "ping";
-    const t0 = performance.now();
+    const message = echoInput.value || "ping";
     try {
-      const echoed = await connection.invoke("Echo", msg);
-      const ms = (performance.now() - t0).toFixed(2);
-      latencyBadgeEl.textContent = `RTT: ${ms} ms`;
-      logLine(`Echo("${echoed}") via ${selectedTransport} -> ${ms} ms`, "ok");
+      await postJson("/api/echo", { message });
     } catch (err) {
-      logLine(`Echo failed: ${err}`, "err");
+      logLine(`Echo failed: ${err.message}`, "err");
     }
   });
 
   incCounterBtn.addEventListener("click", async () => {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
     try {
-      const val = await connection.invoke("IncrementCounter");
-      statCounter.textContent = String(val);
-      logLine(`IncrementCounter => ${val} (stored on HubCallerContext items)`, "ok");
+      await postJson("/api/counter", {});
     } catch (err) {
-      logLine(`IncrementCounter failed: ${err}`, "err");
+      logLine(`IncrementCounter failed: ${err.message}`, "err");
     }
   });
 
   broadcastForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
     const text = broadcastInput.value.trim();
     if (!text) return;
     broadcastInput.value = "";
     try {
-      await connection.invoke("BroadcastMessage", `Browser (${selectedTransport})`, text);
+      await postJson("/api/broadcast", { text });
     } catch (err) {
-      logLine(`BroadcastMessage failed: ${err}`, "err");
+      logLine(`BroadcastMessage failed: ${err.message}`, "err");
     }
   });
 
-  refreshServerInfo();
-  connect();
+  function connectEvents() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "log") {
+          logLine(msg.text, msg.level || "");
+        } else if (msg.type === "state") {
+          applyState(msg);
+        }
+      } catch (_) {}
+    };
+  }
+
+  async function boot() {
+    await refreshServerInfo();
+    try {
+      const resp = await fetch("/api/state");
+      const state = await resp.json();
+      applyState(state);
+      eventLog.innerHTML = "";
+      for (const entry of state.events || []) {
+        logLine(entry.text, entry.level || "");
+      }
+      connectEvents();
+    } catch (err) {
+      connStatusEl.textContent = "Client UI Offline";
+      connStatusEl.className = "pill pill-err";
+      logLine(`Failed to load /api/state: ${err}`, "err");
+    }
+  }
+
+  boot();
 })();

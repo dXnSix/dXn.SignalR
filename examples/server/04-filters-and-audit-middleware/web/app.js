@@ -65,23 +65,40 @@
     }
   }
 
-  const connection = new signalR.HubConnectionBuilder()
-    .withUrl("/hubs/orders")
-    .withAutomaticReconnect()
-    .configureLogging(signalR.LogLevel.Warning)
-    .build();
-  connection.serverTimeoutInMilliseconds = 120000;
+  function renderOrderOutcome(outcome) {
+    if (outcome.ok && outcome.receipt) {
+      const receipt = outcome.receipt;
+      const changed = Boolean(outcome.normalized);
+      setPipelineState("pass", "pass", changed ? "transform" : "pass", "pass");
+      const diff = changed
+        ? `Input:  symbol=${JSON.stringify(outcome.rawSymbol)}, qty=${outcome.rawQuantity}, note=${JSON.stringify(outcome.rawNote)}\nOutput: symbol=${JSON.stringify(receipt.symbol)}, qty=${receipt.quantity}, note=${JSON.stringify(receipt.note)}`
+        : JSON.stringify(receipt);
+      addResult(
+        changed ? "transform" : "ok",
+        changed ? "Order Accepted (Normalized by Filter #3)" : "Order Accepted",
+        diff
+      );
+    } else {
+      setPipelineState("pass", "block", "", "");
+      addResult("err", "Short-Circuited by ValidationAndRateLimitFilter", outcome.error || "Rejected");
+    }
+  }
 
-  connection.on("AuditEvent", (entry) => {
-    prependAuditRow(entry);
-  });
+  async function postJson(url, payload) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return resp.json();
+  }
 
   async function loadAuditTrail() {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
     try {
-      const trail = await connection.invoke("GetAuditTrail");
+      const resp = await fetch("/api/audit");
+      const data = await resp.json();
       auditBody.innerHTML = "";
-      for (const entry of trail) {
+      for (const entry of data.auditTrail || []) {
         prependAuditRow(entry);
       }
     } catch (err) {
@@ -90,23 +107,15 @@
   }
 
   async function submitOrder(rawSymbol, rawQty, rawNote) {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
     try {
-      const receipt = await connection.invoke("SubmitOrder", rawSymbol, rawQty, rawNote);
-      const changed = receipt.symbol !== rawSymbol || receipt.note !== rawNote;
-      setPipelineState("pass", "pass", changed ? "transform" : "pass", "pass");
-      const diff = changed
-        ? `Input:  symbol=${JSON.stringify(rawSymbol)}, qty=${rawQty}, note=${JSON.stringify(rawNote)}\nOutput: symbol=${JSON.stringify(receipt.symbol)}, qty=${receipt.quantity}, note=${JSON.stringify(receipt.note)}`
-        : JSON.stringify(receipt);
-      addResult(
-        changed ? "transform" : "ok",
-        changed ? "Order Accepted (Normalized by Filter #3)" : "Order Accepted",
-        diff
-      );
+      const outcome = await postJson("/api/orders", {
+        symbol: rawSymbol,
+        quantity: rawQty,
+        note: rawNote,
+      });
+      renderOrderOutcome(outcome);
     } catch (err) {
-      const msg = err?.message || String(err);
-      setPipelineState("pass", "block", "", "");
-      addResult("err", "Short-Circuited by ValidationAndRateLimitFilter", msg);
+      addResult("err", "SubmitOrder request failed", String(err));
     }
   }
 
@@ -127,41 +136,64 @@
   });
 
   burstBtn.addEventListener("click", async () => {
-    addResult("transform", "Sending 5x Burst (Limit is 3 per 2s)…", "Expecting first 3 to pass and 4th/5th to hit HubException.");
-    const calls = [];
-    for (let i = 1; i <= 5; i += 1) {
-      calls.push(submitOrder(`  burst${i}  `, i * 5, `  burst order #${i}  `));
+    addResult(
+      "transform",
+      "Sending 5x Burst via Rust dxn-signalr-client (Limit is 3 per 2s)…",
+      "Expecting first 3 to pass and 4th/5th to hit HubException."
+    );
+    try {
+      const data = await postJson("/api/orders/burst", { count: 5 });
+      for (const outcome of data.results || []) {
+        renderOrderOutcome(outcome);
+      }
+    } catch (err) {
+      addResult("err", "Burst request failed", String(err));
     }
-    await Promise.all(calls);
   });
 
   internalErrBtn.addEventListener("click", async () => {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
     try {
-      await connection.invoke("TriggerInternalError");
-    } catch (err) {
-      const msg = err?.message || String(err);
+      const res = await postJson("/api/internal-error", {});
       setPipelineState("pass", "pass", "pass", "block");
       addResult(
         "err",
         "Internal Error Masked (enable_detailed_errors = false)",
-        `Client received: ${msg}\n(Server secret "sensitive-db-connection-string-must-not-leak" was NOT leaked.)`
+        `Rust client received: ${res.error}\n(Server secret "sensitive-db-connection-string-must-not-leak" leaked? ${res.masked ? "NO" : "YES"})`
       );
+    } catch (err) {
+      addResult("err", "TriggerInternalError failed", String(err));
     }
   });
 
   reloadAuditBtn.addEventListener("click", loadAuditTrail);
 
+  function connectEvents() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "audit" && msg.entry) {
+          prependAuditRow(msg.entry);
+        }
+      } catch (_) {}
+    };
+  }
+
   async function boot() {
     try {
-      await connection.start();
-      connStatusEl.textContent = "Connected";
-      connStatusEl.className = "pill pill-ok";
-      await loadAuditTrail();
+      const resp = await fetch("/api/state");
+      const state = await resp.json();
+      connStatusEl.textContent = state.connected ? "Connected (Rust Client)" : "Disconnected";
+      connStatusEl.className = `pill ${state.connected ? "pill-ok" : "pill-err"}`;
+      auditBody.innerHTML = "";
+      for (const entry of state.auditTrail || []) {
+        prependAuditRow(entry);
+      }
+      connectEvents();
     } catch (err) {
-      connStatusEl.textContent = "Failed";
+      connStatusEl.textContent = "Client UI Offline";
       connStatusEl.className = "pill pill-err";
-      addResult("err", "Connection failed", String(err));
+      addResult("err", "Failed to load /api/state", String(err));
     }
   }
 

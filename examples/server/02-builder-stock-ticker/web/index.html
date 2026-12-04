@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>02 — Builder Stock Ticker · dXn.SignalR</title>
+  <title>02 — Builder Stock Ticker Client · dXn.SignalR</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge">02 · HubBuilder + HubContext + ServerStream</span>
+        <span class="badge">02 · Rust dxn-signalr-client → HubBuilder + HubContext + ServerStream</span>
         <h1>Live Market Stock Ticker</h1>
       </div>
       <div class="controls-inline">
@@ -24,7 +24,7 @@
 
     <section class="stats-strip">
       <div class="stat-box">
-        <span class="stat-label">Active Protocol</span>
+        <span class="stat-label">Active Rust Client Protocol</span>
         <strong id="statProtocol">JSON</strong>
       </div>
       <div class="stat-box">
@@ -50,9 +50,9 @@
           <span id="streamBadge" class="pill pill-muted">Idle</span>
         </div>
         <p class="hint">
-          Opens a server-to-client <code>ServerStream</code> via <code>connection.stream("StreamQuotes")</code>.
-          Clicking <strong>Cancel Stream</strong> sends <code>CancelInvocation</code> and drops
-          <code>LiveQuoteStream</code> immediately on the server.
+          Opens a server-to-client <code>ServerStream</code> via Rust <code>dxn-signalr-client</code>
+          (<code>enumerate_with_args("StreamQuotes")</code>). Clicking <strong>Cancel Stream</strong>
+          drops the Rust <code>ManualStream</code>, sending <code>CancelInvocation</code> immediately!
         </p>
         <div class="inline-row mt-sm">
           <select id="streamSymbolSelect">
@@ -72,9 +72,8 @@
       <div class="panel">
         <h2>Manual Market Shock (<code>TriggerMarketShock</code>)</h2>
         <p class="hint">
-          Invokes a macro-free <code>HubBuilder</code> method that shocks the asset price and
-          broadcasts a single <code>SerializedHubMessage</code> to all JSON &amp; MessagePack clients
-          (including the live Rust subscriber).
+          Invokes the macro-free <code>HubBuilder</code> method via Rust <code>dxn-signalr-client</code>,
+          broadcasting a single <code>SerializedHubMessage</code> to all JSON &amp; MessagePack clients.
         </p>
         <div class="inline-row mt-sm">
           <select id="shockSymbolSelect">
@@ -96,8 +95,6 @@
     </section>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
-  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
