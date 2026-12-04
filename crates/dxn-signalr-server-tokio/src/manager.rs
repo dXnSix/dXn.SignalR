@@ -121,6 +121,19 @@ impl ConnectionFrameSink {
     fn close_info(&self) -> Option<(u16, String)> {
         self.close_code.lock().ok().and_then(|g| g.clone())
     }
+
+    fn record_close(&self, code: u16, reason: String) {
+        self.closed.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.close_code.lock() {
+            if guard.is_none() {
+                *guard = Some((code, reason));
+            }
+        }
+    }
+
+    fn is_output_closed(&self) -> bool {
+        self.sender.read().map(|g| g.is_none()).unwrap_or(true)
+    }
 }
 
 impl FrameSink for ConnectionFrameSink {
@@ -419,6 +432,22 @@ impl HttpConnectionContext {
     pub fn set_status(&self, status: HttpConnectionStatus) {
         if let Ok(mut g) = self.status.lock() {
             *g = status;
+        }
+    }
+
+    /// Atomically transitions the connection from [`HttpConnectionStatus::Inactive`] to
+    /// [`HttpConnectionStatus::Active`], returning `Err(current_status)` otherwise.
+    pub fn try_activate(&self) -> Result<(), HttpConnectionStatus> {
+        let mut guard = self
+            .status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match *guard {
+            HttpConnectionStatus::Inactive => {
+                *guard = HttpConnectionStatus::Active;
+                Ok(())
+            }
+            other => Err(other),
         }
     }
 
@@ -958,7 +987,11 @@ impl HttpConnectionContext {
                 let res = handler.on_connected(ctx).await;
                 let recorded = match res {
                     Ok(()) => Ok(()),
-                    Err(err) => Err(err.to_string()),
+                    Err(err) => {
+                        let msg = err.to_string();
+                        this.outbound_sink.record_close(1011, msg.clone());
+                        Err(msg)
+                    }
                 };
                 this.outbound_sink.complete_output();
                 let _ = this.application_done_tx.send(Some(recorded));
@@ -1068,6 +1101,16 @@ impl HttpConnectionContext {
         }
     }
 
+    /// Returns `true` if the transport-to-application inbound pipe has been closed.
+    pub fn is_inbound_closed(&self) -> bool {
+        self.inbound_tx.lock().map(|g| g.is_none()).unwrap_or(true)
+    }
+
+    /// Returns `true` if the application-to-transport outbound pipe has been closed.
+    pub fn is_outbound_closed(&self) -> bool {
+        self.outbound_sink.is_output_closed()
+    }
+
     /// Cancels any currently active poll / WebSocket transport and waits for it to finish
     /// updating connection state before a replacement request activates.
     ///
@@ -1081,18 +1124,11 @@ impl HttpConnectionContext {
             if self.status() == HttpConnectionStatus::Disposed {
                 return false;
             }
-            (ps.active_cancel.take(), ps.previous_done.take())
+            (ps.active_cancel.take(), ps.previous_done.clone())
         };
 
         if let Some(cts) = prev_cancel {
             cts.cancel();
-        }
-
-        if self.is_stateful_reconnect_enabled()
-            && self.transport_type() == Some(TransportKind::WebSockets)
-            && !self.swap_outbound_pipe().await
-        {
-            return false;
         }
 
         if let Some(mut done_rx) = prev_done {
@@ -1101,6 +1137,18 @@ impl HttpConnectionContext {
                     break;
                 }
             }
+        }
+
+        if self.status() == HttpConnectionStatus::Disposed {
+            return false;
+        }
+
+        if self.is_stateful_reconnect_enabled()
+            && self.transport_type() == Some(TransportKind::WebSockets)
+            && self.is_application_started()
+            && !self.swap_outbound_pipe().await
+        {
+            return false;
         }
 
         self.status() != HttpConnectionStatus::Disposed

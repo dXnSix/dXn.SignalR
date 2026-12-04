@@ -101,6 +101,9 @@ pub struct HttpConnectionDispatcherOptions {
     pub close_on_authentication_expiration: bool,
     /// Whether `POST /refresh` and auth-refresh callbacks are enabled (`false`).
     pub enable_authentication_refresh: bool,
+    /// Whether Long Polling polls carrying a different standard identity fall back to legacy
+    /// in-poll authentication refresh instead of requiring explicit `POST /refresh` (`false`).
+    pub use_legacy_long_polling_authentication_refresh: bool,
     /// Optional callback deciding whether a refreshed principal may replace the current principal.
     pub on_authentication_refresh: Option<AuthenticationRefreshCallback>,
     /// Optional upper bound on advertised/accepted authentication expiration.
@@ -156,6 +159,7 @@ impl Default for HttpConnectionDispatcherOptions {
             allow_stateful_reconnects: false,
             close_on_authentication_expiration: false,
             enable_authentication_refresh: false,
+            use_legacy_long_polling_authentication_refresh: false,
             on_authentication_refresh: None,
             maximum_authentication_expiration: None,
             long_polling: LongPollingOptions::default(),
