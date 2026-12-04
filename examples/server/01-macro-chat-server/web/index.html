@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Macro Chat Server · dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge">01 · #[hub] + #[hub_client]</span>
+        <h1>Macro Chat Server</h1>
+      </div>
+      <div class="status-cluster">
+        <span id="connStatus" class="pill pill-warn">Connecting…</span>
+        <span class="meta">Connection: <code id="connId">—</code></span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar">
+        <section class="panel">
+          <h2>Identity</h2>
+          <label class="field">
+            <span>Display Name</span>
+            <div class="inline-row">
+              <input id="usernameInput" type="text" value="BrowserUser" maxlength="32" />
+              <button id="applyNameBtn" class="btn btn-secondary">Apply</button>
+            </div>
+          </label>
+          <p class="hint">
+            Rust peer <strong>Alice (Rust)</strong> stays online in <code>#rust-room</code> and
+            replies live to your messages.
+          </p>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Rooms</h2>
+            <button id="refreshRoomsBtn" class="btn-link" title="Refresh room counts">Refresh</button>
+          </div>
+          <div id="roomList" class="room-list"></div>
+          <form id="customRoomForm" class="inline-row mt-sm">
+            <input id="customRoomInput" type="text" placeholder="Join custom room…" maxlength="32" />
+            <button type="submit" class="btn btn-secondary">Join</button>
+          </form>
+        </section>
+
+        <section class="panel">
+          <h2>System Announcement</h2>
+          <p class="hint">Calls <code>BroadcastExcept</code> (<code>clients.all_except</code>).</p>
+          <form id="announceForm" class="stack-sm">
+            <input id="announceInput" type="text" placeholder="Announcement message…" required />
+            <label class="checkbox-row">
+              <input id="excludeSelfCheck" type="checkbox" />
+              <span>Exclude my own connectionId</span>
+            </label>
+            <button type="submit" class="btn btn-accent">Broadcast Announcement</button>
+          </form>
+        </section>
+      </aside>
+
+      <section class="chat-stage">
+        <div class="chat-header">
+          <div>
+            <h2 id="activeRoomTitle">#rust-room</h2>
+            <span id="activeRoomMeta" class="meta">Not joined yet</span>
+          </div>
+          <div class="inline-row">
+            <button id="leaveRoomBtn" class="btn btn-danger" disabled>Leave Room</button>
+          </div>
+        </div>
+
+        <div id="chatFeed" class="chat-feed" aria-live="polite"></div>
+
+        <form id="messageForm" class="composer">
+          <input
+            id="messageInput"
+            type="text"
+            placeholder="Message #rust-room (sent via others_in_group)…"
+            autocomplete="off"
+            disabled
+          />
+          <button id="sendBtn" type="submit" class="btn btn-primary" disabled>Send</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

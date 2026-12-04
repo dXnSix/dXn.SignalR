@@ -1,20 +1,30 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 
-use axum::{routing::get, Json, Router};
+use axum::{
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
 use dxn_signalr_server::{
     hub, protocol::BoxFuture, ClientStreamReceiver, Clock, ConnectionHandler, ConnectionMachine,
     ConnectionSnapshot, DefaultHubActivator, DefaultHubDispatcher, DefaultHubLifetimeManager,
     DefaultHubProtocolResolver, DefaultUserIdProvider, EncodedArg, Hub, HubCallerClients,
     HubCallerContext, HubConnectionContext, HubContext, HubDispatcher, HubLifetimeManager,
-    HubOptions, HubProtocolResolver, ServerAction, ServerError, ServiceProvider, SystemClock,
-    TransportConnectionContext, UserIdProvider,
+    HubMethodContext, HubOptions, HubProtocolResolver, ServerAction, ServerError, ServiceProvider,
+    SystemClock, TransportConnectionContext, UserIdProvider,
 };
 use dxn_signalr_server_tokio::{
     ConnectionOptions, HttpConnectionDispatcher, HttpConnectionDispatcherOptions,
     HttpConnectionManager, SignalRRouterExt,
 };
-use futures_channel::mpsc;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 
@@ -60,17 +70,71 @@ pub struct WorkerHealth {
     pub queue_depth: u32,
 }
 
-pub struct TelemetryHub {
-    hub_context: HubContext<TelemetryHub>,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerInfo {
+    pub connection_id: String,
+    pub worker_name: String,
+    pub kind: String,
 }
 
-impl TelemetryHub {
-    fn new(hub_context: HubContext<TelemetryHub>) -> Self {
-        Self { hub_context }
+#[derive(Clone, Default)]
+struct WorkerDirectory {
+    workers: Arc<Mutex<HashMap<String, WorkerInfo>>>,
+}
+
+impl WorkerDirectory {
+    fn register(&self, info: WorkerInfo) {
+        let mut guard = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.insert(info.connection_id.clone(), info);
+    }
+
+    fn remove(&self, connection_id: &str) -> bool {
+        let mut guard = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.remove(connection_id).is_some()
+    }
+
+    fn list(&self) -> Vec<WorkerInfo> {
+        let guard = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut list: Vec<WorkerInfo> = guard.values().cloned().collect();
+        list.sort_by(|a, b| a.worker_name.cmp(&b.worker_name));
+        list
     }
 }
 
-impl Hub for TelemetryHub {}
+pub struct TelemetryHub {
+    hub_context: HubContext<TelemetryHub>,
+    workers: WorkerDirectory,
+}
+
+impl TelemetryHub {
+    fn new(hub_context: HubContext<TelemetryHub>, workers: WorkerDirectory) -> Self {
+        Self {
+            hub_context,
+            workers,
+        }
+    }
+}
+
+impl Hub for TelemetryHub {
+    fn on_disconnected<'a>(
+        &'a self,
+        ctx: &'a HubMethodContext,
+        _error: Option<ServerError>,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        Box::pin(async move {
+            if self.workers.remove(ctx.context.connection_id()) {
+                let _ = self
+                    .hub_context
+                    .clients()
+                    .all()
+                    .send_core("WorkersUpdated", &[])
+                    .await;
+            }
+            Ok(())
+        })
+    }
+}
 
 #[hub]
 impl TelemetryHub {
@@ -114,6 +178,20 @@ impl TelemetryHub {
             report.max_celsius,
             report.avg_celsius
         );
+        let summary_line = format!(
+            "IngestReadings ({}) — {} samples (min {:.2}°C / avg {:.2}°C / max {:.2}°C)",
+            ctx.connection_id(),
+            report.sample_count,
+            report.min_celsius,
+            report.avg_celsius,
+            report.max_celsius
+        );
+        let _ = self
+            .hub_context
+            .clients()
+            .all()
+            .send_core("UploadActivity", &[EncodedArg::from(summary_line)])
+            .await;
         Ok(report)
     }
 
@@ -152,7 +230,44 @@ impl TelemetryHub {
             summary.total_bytes,
             summary.checksum
         );
+        let summary_line = format!(
+            "UploadChunks '{}' — {} chunks, {} bytes (checksum={})",
+            summary.file_name, summary.chunk_count, summary.total_bytes, summary.checksum
+        );
+        let _ = self
+            .hub_context
+            .clients()
+            .all()
+            .send_core("UploadActivity", &[EncodedArg::from(summary_line)])
+            .await;
         Ok(summary)
+    }
+
+    #[hub_method("RegisterWorker")]
+    pub async fn register_worker(
+        &self,
+        ctx: &HubCallerContext,
+        worker_name: String,
+        kind: String,
+    ) -> Result<WorkerInfo, ServerError> {
+        let info = WorkerInfo {
+            connection_id: ctx.connection_id().to_string(),
+            worker_name,
+            kind,
+        };
+        self.workers.register(info.clone());
+        let _ = self
+            .hub_context
+            .clients()
+            .all()
+            .send_core("WorkersUpdated", &[])
+            .await;
+        Ok(info)
+    }
+
+    #[hub_method("ListWorkers")]
+    pub fn list_workers(&self) -> Vec<WorkerInfo> {
+        self.workers.list()
     }
 
     /// Server-initiated RPC using `SingleClientProxy::invoke_core` to request live confirmation
@@ -187,10 +302,50 @@ impl TelemetryHub {
         ctx: &HubCallerContext,
     ) -> Result<WorkerHealth, ServerError> {
         let target_id = ctx.connection_id().to_string();
+        self.probe_specific_worker_health(target_id).await
+    }
+
+    /// Server-initiated `ConfirmBatch` RPC targeting any connected worker by `connection_id`.
+    #[hub_method("DispatchWorkToWorker")]
+    pub async fn dispatch_work_to_worker(
+        &self,
+        target_connection_id: String,
+        batch_id: String,
+        item_count: u32,
+    ) -> Result<WorkerAck, ServerError> {
+        let args = [
+            EncodedArg::from(batch_id.clone()),
+            EncodedArg::from(i64::from(item_count)),
+        ];
+        log::info!(
+            "requesting client result ConfirmBatch({batch_id}, {item_count}) from '{target_connection_id}'"
+        );
         let payload = self
             .hub_context
             .clients()
-            .client(target_id)
+            .client(target_connection_id)
+            .invoke_core("ConfirmBatch", &args)
+            .await?;
+        let ack: WorkerAck = payload.decode()?;
+        log::info!(
+            "received WorkerAck from '{}': batch={} accepted={}",
+            ack.worker_name,
+            ack.batch_id,
+            ack.accepted
+        );
+        Ok(ack)
+    }
+
+    /// Server-initiated `HealthCheck` RPC targeting any connected worker by `connection_id`.
+    #[hub_method("ProbeSpecificWorkerHealth")]
+    pub async fn probe_specific_worker_health(
+        &self,
+        target_connection_id: String,
+    ) -> Result<WorkerHealth, ServerError> {
+        let payload = self
+            .hub_context
+            .clients()
+            .client(target_connection_id)
             .invoke_core("HealthCheck", &[])
             .await?;
         let health: WorkerHealth = payload.decode()?;
@@ -246,25 +401,29 @@ impl ConnectionHandler for UploadAndRpcHubHandler {
                 self.options.clone(),
             );
 
-            let (mut unary_tx, mut unary_rx) = mpsc::channel::<ServerAction>(64);
-            let unary_dispatcher = self.dispatcher.clone();
-            let unary_conn = hub_conn.clone();
-            let unary_worker = tokio::spawn(async move {
-                while let Some(action) = unary_rx.next().await {
-                    let _ = unary_dispatcher
-                        .dispatch_action(unary_conn.clone(), action)
-                        .await;
-                }
-            });
-
             let mut lifetime_connected = false;
             let mut hub_connected = false;
+            let mut keep_alive_tick = tokio::time::interval(Duration::from_secs(5));
+            keep_alive_tick.tick().await;
 
             while !connection.connection_aborted.is_cancelled()
                 && !hub_conn.connection_aborted().is_cancelled()
             {
-                let Some(frame) = connection.inbound.next().await else {
-                    break;
+                let frame = tokio::select! {
+                    maybe_frame = connection.inbound.next() => {
+                        let Some(f) = maybe_frame else { break; };
+                        f
+                    }
+                    _ = keep_alive_tick.tick() => {
+                        if let Ok(tick_actions) = machine.step_tick(clock.now_epoch_ms()) {
+                            for action in tick_actions {
+                                if let ServerAction::SendFrame(frame) = action {
+                                    let _ = hub_conn.sink().send_frame(frame).await;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                 };
                 let was_handshaked = machine.snapshot().handshake_completed;
                 let actions = machine.step_frame(frame, clock.now_epoch_ms())?;
@@ -300,12 +459,11 @@ impl ConnectionHandler for UploadAndRpcHubHandler {
                             should_break = true;
                             break;
                         }
-                        ServerAction::InvokeHub { ref stream_ids, .. }
-                            if !stream_ids.is_empty() =>
-                        {
-                            // Race-free upload stream registration: `dispatch_action_owned`
-                            // registers every `stream_id` synchronously before returning the
-                            // spawned future.
+                        ServerAction::InvokeHub { .. } => {
+                            // Race-free upload stream registration and non-blocking client RPCs:
+                            // `dispatch_action_owned` registers every `stream_id` synchronously
+                            // before returning the spawned future, while allowing incoming
+                            // `Completion` frames (`ResolveClientResult`) to be processed immediately.
                             let fut = self
                                 .dispatcher
                                 .clone()
@@ -313,9 +471,6 @@ impl ConnectionHandler for UploadAndRpcHubHandler {
                             tokio::spawn(async move {
                                 let _ = fut.await;
                             });
-                        }
-                        ServerAction::InvokeHub { .. } => {
-                            let _ = unary_tx.send(action).await;
                         }
                         other => {
                             let _ = self
@@ -337,9 +492,6 @@ impl ConnectionHandler for UploadAndRpcHubHandler {
                 }
             }
 
-            drop(unary_tx);
-            let _ = tokio::time::timeout(Duration::from_millis(250), unary_worker).await;
-
             if hub_connected {
                 let _ = self
                     .dispatcher
@@ -354,6 +506,42 @@ impl ConnectionHandler for UploadAndRpcHubHandler {
             }
             Ok(())
         })
+    }
+}
+
+#[derive(Clone)]
+struct WebAssets {
+    web_root: PathBuf,
+    vendor_dir: PathBuf,
+}
+
+impl WebAssets {
+    fn from_env() -> Self {
+        let web_root = std::env::var("WEB_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("web"));
+        let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
+        Self {
+            web_root,
+            vendor_dir,
+        }
+    }
+
+    async fn serve_file(path: PathBuf, content_type: &'static str) -> Response {
+        match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
+            Ok(Ok(bytes)) => (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            _ => (StatusCode::NOT_FOUND, "asset not found").into_response(),
+        }
     }
 }
 
@@ -374,17 +562,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let lifetime = Arc::new(DefaultHubLifetimeManager::new());
     let hub_context = HubContext::<TelemetryHub>::new(lifetime.clone());
-    let hub = Arc::new(TelemetryHub::new(hub_context.clone()));
+    let workers = WorkerDirectory::default();
+    let hub = Arc::new(TelemetryHub::new(hub_context.clone(), workers.clone()));
     let descriptor = Arc::new(TelemetryHub::build_hub_descriptor("TelemetryHub", hub)?);
     let services = Arc::new(ServiceProvider::new());
 
     let mut hub_options = HubOptions::new();
-    hub_options.maximum_parallel_invocations_per_client = 4;
-    hub_options.stream_buffer_capacity = Some(32);
+    hub_options.maximum_parallel_invocations_per_client = 8;
+    hub_options.stream_buffer_capacity = Some(64);
 
     let ctx_for_activator = hub_context;
+    let workers_for_activator = workers;
     let activator = Arc::new(DefaultHubActivator::new(move || {
-        TelemetryHub::new(ctx_for_activator.clone())
+        TelemetryHub::new(ctx_for_activator.clone(), workers_for_activator.clone())
     }));
 
     let hub_dispatcher = Arc::new(DefaultHubDispatcher::new(
@@ -418,16 +608,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let assets = WebAssets::from_env();
+    let idx_path = assets.web_root.join("index.html");
+    let app_js_path = assets.web_root.join("app.js");
+    let css_path = assets.web_root.join("style.css");
+    let signalr_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr/dist/browser/signalr.min.js");
+    let msgpack_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr-protocol-msgpack/dist/browser/signalr-protocol-msgpack.min.js");
+
     let app = Router::new()
         .route(
             "/",
-            get(|| async {
-                Json(serde_json::json!({
-                    "example": "03-upload-and-client-results",
-                    "status": "ready",
-                    "hub": "/hubs/telemetry",
-                    "health": "/health"
-                }))
+            get(move || WebAssets::serve_file(idx_path.clone(), "text/html; charset=utf-8")),
+        )
+        .route(
+            "/app.js",
+            get(move || {
+                WebAssets::serve_file(app_js_path.clone(), "application/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/style.css",
+            get(move || WebAssets::serve_file(css_path.clone(), "text/css; charset=utf-8")),
+        )
+        .route(
+            "/vendor/signalr.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    signalr_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/vendor/signalr-protocol-msgpack.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    msgpack_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
             }),
         )
         .route(

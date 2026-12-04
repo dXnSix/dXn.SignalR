@@ -23,6 +23,27 @@ string serverManifest = Path.Combine(exampleRoot, "server", "Cargo.toml");
 string clientManifest = Path.Combine(exampleRoot, "client", "Cargo.toml");
 string serverExecutable = Path.Combine(targetDir, "debug", $"all-transports-tls-h2-server{exeSuffix}");
 string clientExecutable = Path.Combine(targetDir, "debug", $"all-transports-tls-h2-client{exeSuffix}");
+string webRoot = Path.Combine(exampleRoot, "web");
+string toolsNodeDir = Path.Combine(repositoryRoot, "tools-node");
+string signalrVendorDir = Path.Combine(toolsNodeDir, "node_modules");
+string signalrBrowserJs = Path.Combine(
+  signalrVendorDir,
+  "@microsoft",
+  "signalr",
+  "dist",
+  "browser",
+  "signalr.min.js");
+
+IResourceBuilder<ExecutableResource>? toolsNodeInstall = File.Exists(signalrBrowserJs)
+  ? null
+  : builder.AddExecutable(
+    "tools-node-install",
+    OperatingSystem.IsWindows() ? "pnpm.cmd" : "pnpm",
+    repositoryRoot,
+    "--dir",
+    toolsNodeDir,
+    "install",
+    "--frozen-lockfile");
 
 IResourceBuilder<ExecutableResource> serverBuild = builder.AddExecutable(
   "transports-server-build",
@@ -48,6 +69,8 @@ IResourceBuilder<ExecutableResource> clientBuild = builder
 
 IResourceBuilder<ExecutableResource> server = builder
   .AddExecutable("all-transports-tls-h2-server", serverExecutable, exampleRoot)
+  .WithEnvironment("WEB_ROOT", webRoot)
+  .WithEnvironment("SIGNALR_VENDOR_DIR", signalrVendorDir)
   .WithHttpEndpoint(name: "http", env: "PORT")
   .WithHttpsEndpoint(name: "https", env: "HTTPS_PORT")
   .WithEnvironment("TLS_CERT_PATH", certs.ServerCertificate)
@@ -55,6 +78,11 @@ IResourceBuilder<ExecutableResource> server = builder
   .WithEnvironment("TLS_CA_PATH", certs.CaCertificate)
   .WithHttpHealthCheck("/health", endpointName: "http")
   .WaitForCompletion(serverBuild);
+
+if(toolsNodeInstall is not null)
+{
+  server.WaitForCompletion(toolsNodeInstall);
+}
 
 builder
   .AddExecutable("all-transports-tls-h2-client", clientExecutable, exampleRoot)

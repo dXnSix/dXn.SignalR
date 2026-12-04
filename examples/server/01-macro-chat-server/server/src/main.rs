@@ -1,11 +1,17 @@
 use std::{
     collections::{HashMap, HashSet},
     net::SocketAddr,
+    path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
-use axum::{routing::get, Json, Router};
+use axum::{
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
 use dxn_signalr_server::{
     hub, hub_client, protocol::BoxFuture, DefaultHubActivator, DefaultHubDispatcher,
     DefaultHubLifetimeManager, DefaultHubProtocolResolver, DefaultUserIdProvider, GroupManager,
@@ -82,6 +88,26 @@ impl RoomDirectory {
             !members.is_empty()
         });
     }
+
+    fn snapshot(&self) -> Vec<RoomInfo> {
+        let guard = self.rooms.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut list: Vec<RoomInfo> = guard
+            .iter()
+            .map(|(name, members)| RoomInfo {
+                name: name.clone(),
+                member_count: members.len(),
+            })
+            .collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        list
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomInfo {
+    pub name: String,
+    pub member_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -136,6 +162,11 @@ impl ChatHub {
     #[hub_method("WhoAmI")]
     pub fn who_am_i(&self, ctx: &HubCallerContext) -> String {
         ctx.connection_id().to_string()
+    }
+
+    #[hub_method("GetRooms")]
+    pub fn get_rooms(&self) -> Vec<RoomInfo> {
+        self.directory.snapshot()
     }
 
     #[hub_method("JoinRoom")]
@@ -234,6 +265,42 @@ impl ChatHub {
     }
 }
 
+#[derive(Clone)]
+struct WebAssets {
+    web_root: PathBuf,
+    vendor_dir: PathBuf,
+}
+
+impl WebAssets {
+    fn from_env() -> Self {
+        let web_root = std::env::var("WEB_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("web"));
+        let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
+        Self {
+            web_root,
+            vendor_dir,
+        }
+    }
+
+    async fn serve_file(path: PathBuf, content_type: &'static str) -> Response {
+        match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
+            Ok(Ok(bytes)) => (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            _ => (StatusCode::NOT_FOUND, "asset not found").into_response(),
+        }
+    }
+}
+
 fn env_port() -> u16 {
     for key in ["PORT", "ASPNETCORE_HTTP_PORTS"] {
         if let Ok(raw) = std::env::var(key) {
@@ -298,16 +365,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let assets = WebAssets::from_env();
+    let idx_path = assets.web_root.join("index.html");
+    let app_js_path = assets.web_root.join("app.js");
+    let css_path = assets.web_root.join("style.css");
+    let signalr_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr/dist/browser/signalr.min.js");
+    let msgpack_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr-protocol-msgpack/dist/browser/signalr-protocol-msgpack.min.js");
+
     let app = Router::new()
         .route(
             "/",
-            get(|| async {
-                Json(serde_json::json!({
-                    "example": "01-macro-chat-server",
-                    "status": "ready",
-                    "hub": "/hubs/chat",
-                    "health": "/health"
-                }))
+            get(move || WebAssets::serve_file(idx_path.clone(), "text/html; charset=utf-8")),
+        )
+        .route(
+            "/app.js",
+            get(move || {
+                WebAssets::serve_file(app_js_path.clone(), "application/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/style.css",
+            get(move || WebAssets::serve_file(css_path.clone(), "text/css; charset=utf-8")),
+        )
+        .route(
+            "/vendor/signalr.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    signalr_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/vendor/signalr-protocol-msgpack.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    msgpack_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
             }),
         )
         .route(

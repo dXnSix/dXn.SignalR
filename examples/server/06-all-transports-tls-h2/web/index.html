@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>06 — All Transports, Stateful Reconnect &amp; TLS/HTTP2 · dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge">06 · WS + SSE + LongPolling + StatefulReconnect + TLS/H2</span>
+        <h1>Multi-Transport &amp; TLS/HTTP2 Tester</h1>
+      </div>
+      <div class="status-cluster">
+        <span id="connStatus" class="pill pill-warn">Connecting…</span>
+        <span id="latencyBadge" class="pill pill-muted">RTT: —</span>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="transport-bar">
+        <div class="control-group">
+          <span class="group-label">Transport</span>
+          <div class="segmented" role="group" aria-label="SignalR Transport">
+            <button class="seg-btn active" data-transport="WebSockets" type="button">WebSockets</button>
+            <button class="seg-btn" data-transport="ServerSentEvents" type="button">Server-Sent Events (SSE)</button>
+            <button class="seg-btn" data-transport="LongPolling" type="button">Long Polling</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="group-label">Hub Protocol</span>
+          <div class="segmented" role="group" aria-label="Hub Protocol">
+            <button class="seg-btn active" data-proto="json" type="button">JSON</button>
+            <button id="protoMsgpackBtn" class="seg-btn" data-proto="messagepack" type="button">MessagePack</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="group-label">Resilience</span>
+          <label class="toggle-chip">
+            <input id="statefulToggle" type="checkbox" checked />
+            <span>Stateful Reconnect</span>
+          </label>
+        </div>
+
+        <div class="control-group align-end">
+          <button id="reconnectBtn" class="btn btn-primary" type="button">Apply &amp; Reconnect</button>
+        </div>
+      </div>
+      <p id="transportHint" class="hint mt-sm">
+        Switching transports negotiates a fresh SignalR connection to <code>/hubs/transport</code>
+        and calls <code>InspectConnection</code> on the Tokio server to verify the active transport and transfer format.
+      </p>
+    </section>
+
+    <section class="stats-strip">
+      <div class="stat-box">
+        <span class="stat-label">Negotiated Transport</span>
+        <strong id="statTransport">—</strong>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Transfer Format</span>
+        <strong id="statFormat">—</strong>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Stateful Reconnect</span>
+        <strong id="statStateful">—</strong>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Per-Connection Counter</span>
+        <strong id="statCounter">0</strong>
+      </div>
+    </section>
+
+    <section class="grid-two">
+      <article class="panel">
+        <h2>Interactive Echo, Latency &amp; Broadcast</h2>
+        <div class="stack-sm mt-sm">
+          <form id="echoForm" class="inline-row">
+            <input id="echoInput" type="text" value="Hello across SignalR transports!" />
+            <button type="submit" class="btn btn-primary">Echo &amp; Measure RTT</button>
+          </form>
+
+          <div class="inline-row">
+            <button id="incCounterBtn" class="btn btn-secondary" type="button">Increment Per-Connection Counter</button>
+            <button id="inspectBtn" class="btn btn-secondary" type="button">Re-Inspect Connection</button>
+          </div>
+
+          <form id="broadcastForm" class="inline-row">
+            <input id="broadcastInput" type="text" placeholder="Broadcast to all transports &amp; Rust monitor…" />
+            <button type="submit" class="btn btn-accent">Broadcast All</button>
+          </form>
+        </div>
+
+        <h3 class="subhead mt-md">Live Event &amp; Latency Log</h3>
+        <div id="eventLog" class="log-box"></div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <h2>TLS, HTTP/2 (RFC 8441) &amp; Server Metrics</h2>
+          <button id="refreshInfoBtn" class="btn-link" type="button">Refresh Info</button>
+        </div>
+        <p class="hint">
+          Aspire generates an ephemeral dev CA and certificate so <code>all-transports-tls-h2-server</code>
+          simultaneously serves HTTP/1.1 and <code>rustls</code> TLS with ALPN <code>["h2", "http/1.1"]</code>
+          and RFC 8441 Extended <code>CONNECT</code> WebSockets.
+        </p>
+        <div class="kv-list mt-sm">
+          <div class="kv"><span>HTTP/1.1 Endpoint</span><code id="infoHttp">—</code></div>
+          <div class="kv"><span>HTTPS + HTTP/2 Endpoint</span><code id="infoHttps">—</code></div>
+          <div class="kv"><span>ALPN Protocols</span><code id="infoAlpn">—</code></div>
+          <div class="kv"><span>Active ConnectionId</span><code id="infoConnId">—</code></div>
+          <div class="kv"><span>Active Connections</span><code id="infoCurrent">—</code></div>
+          <div class="kv"><span>Total Started / Stopped</span><code id="infoTotals">—</code></div>
+          <div class="kv"><span>Ephemeral Dev CA Path</span><code id="infoCa">—</code></div>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

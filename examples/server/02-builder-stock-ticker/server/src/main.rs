@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     future::Future,
     net::SocketAddr,
+    path::PathBuf,
     pin::Pin,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -11,7 +12,12 @@ use std::{
     time::Duration,
 };
 
-use axum::{routing::get, Json, Router};
+use axum::{
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
 use dxn_signalr_server::{
     protocol::BoxFuture, Clock, ConnectionHandler, ConnectionMachine, ConnectionSnapshot,
     DefaultHubActivator, DefaultHubDispatcher, DefaultHubLifetimeManager,
@@ -61,6 +67,10 @@ struct MarketState {
 impl MarketState {
     fn new() -> Self {
         let mut initial = HashMap::new();
+        initial.insert("AAPL".to_string(), 228.40);
+        initial.insert("MSFT".to_string(), 442.15);
+        initial.insert("NVDA".to_string(), 138.90);
+        initial.insert("BTC".to_string(), 94_250.00);
         initial.insert("DXN".to_string(), 142.50);
         initial.insert("RUST".to_string(), 98.25);
         initial.insert("SIGR".to_string(), 64.10);
@@ -78,8 +88,27 @@ impl MarketState {
         let seq = self.sequence.fetch_add(1, Ordering::SeqCst) + 1;
         let mut guard = self.prices.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = guard.entry(upper.clone()).or_insert(100.0);
-        let delta = if seq.is_multiple_of(2) { 0.35 } else { -0.20 };
-        *entry = ((*entry + delta) * 100.0).round() / 100.0;
+        // Deterministic lively movement proportional to asset price.
+        let hash = seq.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let bucket = ((hash >> 33) % 11) as i64 - 5; // -5..=+5
+        let pct_step = (bucket as f64) * 0.0009;
+        let updated = (*entry * (1.0 + pct_step)).max(1.0);
+        *entry = (updated * 100.0).round() / 100.0;
+        StockQuote {
+            symbol: upper,
+            price: *entry,
+            sequence: seq,
+        }
+    }
+
+    fn apply_shock(&self, symbol: &str, delta_percent: f64) -> StockQuote {
+        let upper = symbol.to_ascii_uppercase();
+        let clamped = delta_percent.clamp(-50.0, 50.0);
+        let seq = self.sequence.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut guard = self.prices.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = guard.entry(upper.clone()).or_insert(100.0);
+        let updated = (*entry * (1.0 + clamped / 100.0)).max(1.0);
+        *entry = (updated * 100.0).round() / 100.0;
         StockQuote {
             symbol: upper,
             price: *entry,
@@ -157,9 +186,14 @@ impl Drop for LiveQuoteStream {
 }
 
 /// Builds the `TickerHub` descriptor without any procedural macros using `HubBuilder`.
-fn build_ticker_hub(state: MarketState) -> Result<HubDescriptor, ServerError> {
+fn build_ticker_hub(
+    state: MarketState,
+    hub_context: HubContext<DynamicHub>,
+) -> Result<HubDescriptor, ServerError> {
     let quote_state = state.clone();
     let stats_state = state.clone();
+    let shock_state = state.clone();
+    let shock_ctx = hub_context;
     let stream_state = state;
 
     Ok(HubBuilder::new("TickerHub")
@@ -171,6 +205,33 @@ fn build_ticker_hub(state: MarketState) -> Result<HubDescriptor, ServerError> {
                     .ok_or_else(|| ServerError::InvalidArguments("missing symbol".into()))?
                     .decode()?;
                 let quote = st.current_quote(&symbol);
+                Ok(Some(EncodedArg::from_serialize(&quote)?))
+            })
+        })?
+        .method("TriggerMarketShock", move |_ctx, args, _streams| {
+            let st = shock_state.clone();
+            let ctx = shock_ctx.clone();
+            Box::pin(async move {
+                let symbol: String = args
+                    .first()
+                    .ok_or_else(|| ServerError::InvalidArguments("missing symbol".into()))?
+                    .decode()?;
+                let delta_percent: f64 = args
+                    .get(1)
+                    .map(EncodedArg::decode)
+                    .transpose()?
+                    .unwrap_or(5.0);
+                let quote = st.apply_shock(&symbol, delta_percent);
+                st.broadcast_ticks.fetch_add(1, Ordering::SeqCst);
+                log::info!(
+                    "TriggerMarketShock({}, {:+.2}%) => {:.2} (seq={})",
+                    quote.symbol,
+                    delta_percent,
+                    quote.price,
+                    quote.sequence
+                );
+                let arg = EncodedArg::from_serialize(&quote)?;
+                let _ = ctx.clients().all().send_core("MarketTick", &[arg]).await;
                 Ok(Some(EncodedArg::from_serialize(&quote)?))
             })
         })?
@@ -211,18 +272,26 @@ fn build_ticker_hub(state: MarketState) -> Result<HubDescriptor, ServerError> {
                     .first()
                     .map(EncodedArg::decode)
                     .transpose()?
-                    .unwrap_or_else(|| "DXN".to_string());
+                    .unwrap_or_else(|| "AAPL".to_string());
                 let max_items: u32 = args
                     .get(1)
                     .map(EncodedArg::decode)
                     .transpose()?
                     .unwrap_or(500);
-                log::info!("starting StreamQuotes({symbol}, max_items={max_items})");
+                let interval_ms: u64 = args
+                    .get(2)
+                    .map(EncodedArg::decode)
+                    .transpose()?
+                    .unwrap_or(50)
+                    .clamp(25, 2_000);
+                log::info!(
+                    "starting StreamQuotes({symbol}, max_items={max_items}, interval_ms={interval_ms})"
+                );
                 let stream: ServerStream = Box::pin(LiveQuoteStream::new(
                     symbol,
                     st,
                     max_items,
-                    Duration::from_millis(50),
+                    Duration::from_millis(interval_ms),
                 ));
                 Ok(stream)
             })
@@ -361,6 +430,42 @@ impl ConnectionHandler for StreamingHubHandler {
     }
 }
 
+#[derive(Clone)]
+struct WebAssets {
+    web_root: PathBuf,
+    vendor_dir: PathBuf,
+}
+
+impl WebAssets {
+    fn from_env() -> Self {
+        let web_root = std::env::var("WEB_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("web"));
+        let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
+        Self {
+            web_root,
+            vendor_dir,
+        }
+    }
+
+    async fn serve_file(path: PathBuf, content_type: &'static str) -> Response {
+        match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
+            Ok(Ok(bytes)) => (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            _ => (StatusCode::NOT_FOUND, "asset not found").into_response(),
+        }
+    }
+}
+
 fn env_port() -> u16 {
     for key in ["PORT", "ASPNETCORE_HTTP_PORTS"] {
         if let Ok(raw) = std::env::var(key) {
@@ -377,8 +482,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let state = MarketState::new();
-    let descriptor = Arc::new(build_ticker_hub(state.clone())?);
     let lifetime = Arc::new(DefaultHubLifetimeManager::new());
+    let hub_context = HubContext::<DynamicHub>::new(lifetime.clone());
+    let descriptor = Arc::new(build_ticker_hub(state.clone(), hub_context.clone())?);
     let services = Arc::new(ServiceProvider::new());
     let hub_options = HubOptions::new();
 
@@ -393,12 +499,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Out-of-band `HubContext` background price publisher.
     // `DefaultHubLifetimeManager` uses `SerializedHubMessage` internally so each broadcast is
     // encoded once per protocol (JSON + MessagePack) and shared across all matching recipients.
-    let hub_context = HubContext::<DynamicHub>::new(lifetime.clone());
     let publisher_state = state.clone();
     tokio::spawn(async move {
-        let symbols = ["DXN", "RUST", "SIGR"];
+        let symbols = ["AAPL", "MSFT", "NVDA", "BTC", "DXN", "RUST"];
         let mut idx = 0usize;
-        let mut interval = tokio::time::interval(Duration::from_millis(180));
+        let mut interval = tokio::time::interval(Duration::from_millis(200));
         loop {
             interval.tick().await;
             let symbol = symbols[idx % symbols.len()];
@@ -440,17 +545,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let assets = WebAssets::from_env();
+    let idx_path = assets.web_root.join("index.html");
+    let app_js_path = assets.web_root.join("app.js");
+    let css_path = assets.web_root.join("style.css");
+    let signalr_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr/dist/browser/signalr.min.js");
+    let msgpack_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr-protocol-msgpack/dist/browser/signalr-protocol-msgpack.min.js");
+
     let app = Router::new()
         .route(
             "/",
-            get(|| async {
-                Json(serde_json::json!({
-                    "example": "02-builder-stock-ticker",
-                    "status": "ready",
-                    "hub": "/hubs/ticker",
-                    "health": "/health",
-                    "protocols": ["json", "messagepack"]
-                }))
+            get(move || WebAssets::serve_file(idx_path.clone(), "text/html; charset=utf-8")),
+        )
+        .route(
+            "/app.js",
+            get(move || {
+                WebAssets::serve_file(app_js_path.clone(), "application/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/style.css",
+            get(move || WebAssets::serve_file(css_path.clone(), "text/css; charset=utf-8")),
+        )
+        .route(
+            "/vendor/signalr.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    signalr_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/vendor/signalr-protocol-msgpack.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    msgpack_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
             }),
         )
         .route(

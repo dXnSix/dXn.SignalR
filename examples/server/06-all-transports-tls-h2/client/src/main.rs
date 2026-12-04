@@ -1,4 +1,8 @@
-use dxn_signalr_client::{HttpVersion, SignalRClient, StatefulReconnectConfig, Transports};
+use std::time::{Duration, Instant};
+
+use dxn_signalr_client::{
+    CallbackHandler, HttpVersion, SignalRClient, StatefulReconnectConfig, Transports,
+};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -33,6 +37,7 @@ fn parse_endpoint(raw: &str) -> Result<(bool, String, u16), Box<dyn std::error::
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let http_url = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL is not set. Run via `aspire run` or set SIGNALR_URL=http://127.0.0.1:<port>."
     })?;
@@ -133,7 +138,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sr_client.stop().await;
 
     // 5. rustls TLS + HTTP/2 Extended CONNECT (RFC 8441) WebSockets
-    if let (Ok(https_url), Ok(ca_path)) = (
+    let https_info = if let (Ok(https_url), Ok(ca_path)) = (
         std::env::var("SIGNALR_HTTPS_URL"),
         std::env::var("SIGNALR_TLS_CA_PATH"),
     ) {
@@ -162,12 +167,106 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(h2_info.transport, "WebSockets");
         assert_eq!(h2_echo, "hello-tls-h2-rfc8441");
         h2_ws.stop().await;
+        Some((https_host, https_port, ca_pem))
     } else {
         log::info!(
             "[5/5] skipping TLS + HTTP/2 check (SIGNALR_HTTPS_URL / SIGNALR_TLS_CA_PATH not set)"
         );
-    }
+        None
+    };
 
     log::info!("06-all-transports-tls-h2 live verification PASSED!");
+
+    if once_mode {
+        return Ok(());
+    }
+
+    // Continuous health monitor: keep a live client connected (TLS HTTP/2 if configured, else WS)
+    // and publish periodic latency & transport probes visible in the browser tester UI.
+    let (mut monitor, transport_label) = if let Some((https_host, https_port, ca_pem)) = https_info
+    {
+        let client = SignalRClient::connect_with(&https_host, "hubs/transport", move |c| {
+            c.secure();
+            c.with_port(i32::from(https_port));
+            c.with_additional_root_certificates_pem(ca_pem.clone());
+            c.with_transports(Transports::WEB_SOCKETS);
+            c.with_http_version(HttpVersion::Http2);
+            c.with_stateful_reconnect(StatefulReconnectConfig::default());
+        })
+        .await?;
+        (client, "TLS+HTTP/2 RFC 8441 WebSockets (StatefulReconnect)")
+    } else {
+        let client = SignalRClient::connect_with(&http_host, "hubs/transport", move |c| {
+            if http_secure {
+                c.secure();
+            } else {
+                c.unsecure();
+            }
+            c.with_port(i32::from(http_port));
+            c.with_transports(Transports::WEB_SOCKETS);
+            c.with_stateful_reconnect(StatefulReconnectConfig::default());
+        })
+        .await?;
+        (client, "HTTP/1.1 WebSockets (StatefulReconnect)")
+    };
+
+    let broadcast_reg = monitor.register_typed(
+        "Broadcast",
+        move |_ctx, (sender, text): (String, String)| {
+            log::info!("[rust-monitor] Broadcast from {sender}: {text}");
+        },
+    );
+
+    log::info!("Rust transport monitor staying online over {transport_label}... (Ctrl+C to stop)");
+
+    let mut probe_tick = tokio::time::interval(Duration::from_secs(15));
+    probe_tick.tick().await;
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut probe_seq = 1u64;
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("shutdown signal received, disconnecting transport monitor...");
+                break;
+            }
+            _ = probe_tick.tick() => {
+                let started = Instant::now();
+                let payload = format!("probe-{probe_seq}");
+                match monitor
+                    .invoke_with_args::<String, _>("Echo".to_string(), |a| {
+                        a.argument(&payload);
+                    })
+                    .await
+                {
+                    Ok(echoed) => {
+                        let rtt_ms = started.elapsed().as_secs_f64() * 1000.0;
+                        let counter: i64 = monitor
+                            .invoke("IncrementCounter".to_string())
+                            .await
+                            .unwrap_or(0);
+                        let summary = format!(
+                            "{transport_label} ok — echo='{echoed}', rtt={rtt_ms:.2}ms, counter={counter}"
+                        );
+                        log::info!("[rust-monitor] {summary}");
+                        let _ = monitor
+                            .invoke_with_args::<(), _>("BroadcastMessage".to_string(), |a| {
+                                a.argument("Rust Monitor (TLS/H2)").argument(&summary);
+                            })
+                            .await;
+                        probe_seq = probe_seq.wrapping_add(1);
+                    }
+                    Err(err) => {
+                        log::warn!("[rust-monitor] echo probe failed: {err}");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    broadcast_reg.unregister();
+    monitor.stop().await;
     Ok(())
 }

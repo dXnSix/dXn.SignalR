@@ -69,6 +69,7 @@ async fn wait_for_count(
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let endpoint = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL is not set. Run via `aspire run` or set SIGNALR_URL=http://127.0.0.1:<port>."
     })?;
@@ -138,12 +139,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. Verify unary HubBuilder invocation over both JSON and MessagePack.
     let q_json: StockQuote = json_client
         .invoke_with_args("GetQuote".to_string(), |args| {
-            args.argument("DXN");
+            args.argument("AAPL");
         })
         .await?;
     let q_mp: StockQuote = msgpack_client
         .invoke_with_args("GetQuote".to_string(), |args| {
-            args.argument("RUST");
+            args.argument("NVDA");
         })
         .await?;
     log::info!(
@@ -162,7 +163,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 3. Server-to-client ServerStream + early CancelInvocation via drop(stream).
     let mut stream = msgpack_client
         .enumerate_with_args::<StockQuote, _>("StreamQuotes".to_string(), |args| {
-            args.argument("DXN").argument(500u32);
+            args.argument("AAPL").argument(500u32);
         })
         .await;
     let mut received_stream_items = Vec::new();
@@ -209,11 +210,54 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "expected server to observe CancelInvocation on StreamQuotes"
     );
 
+    log::info!("02-builder-stock-ticker live verification PASSED!");
+
+    if once_mode {
+        json_reg.unregister();
+        mp_reg.unregister();
+        json_client.stop().await;
+        msgpack_client.stop().await;
+        return Ok(());
+    }
+
+    log::info!(
+        "JSON and MessagePack Rust subscribers staying online consuming live MarketTicks... (Ctrl+C to stop)"
+    );
+    let mut report_interval = tokio::time::interval(Duration::from_secs(12));
+    report_interval.tick().await;
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("shutdown signal received, disconnecting ticker clients...");
+                break;
+            }
+            _ = report_interval.tick() => {
+                match json_client.invoke::<TickerStats>("GetStats".to_string()).await {
+                    Ok(stats) => {
+                        log::info!(
+                            "[live-subscribers] ticks_rx(json={}, msgpack={}) | server(broadcasts={}, streams={} started / {} canceled)",
+                            json_ticks.load(Ordering::SeqCst),
+                            mp_ticks.load(Ordering::SeqCst),
+                            stats.broadcast_ticks,
+                            stats.started_streams,
+                            stats.canceled_streams
+                        );
+                    }
+                    Err(err) => {
+                        log::warn!("[live-subscribers] GetStats failed: {err}");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     json_reg.unregister();
     mp_reg.unregister();
     json_client.stop().await;
     msgpack_client.stop().await;
-
-    log::info!("02-builder-stock-ticker live verification PASSED!");
     Ok(())
 }

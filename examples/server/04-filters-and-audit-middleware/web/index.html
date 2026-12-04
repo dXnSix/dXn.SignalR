@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Hub Filters &amp; Audit Middleware · dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge">04 · 3-Stage HubFilter Pipeline</span>
+        <h1>Filter Pipeline &amp; Rate-Limit Playground</h1>
+      </div>
+      <div class="status-cluster">
+        <span id="connStatus" class="pill pill-warn">Connecting…</span>
+        <span class="meta">Limit: <code>3 SubmitOrder / 2s</code> per connection</span>
+      </div>
+    </header>
+
+    <section class="pipeline-strip" aria-label="Filter execution pipeline">
+      <div id="stageAudit" class="stage-card">
+        <span class="stage-num">Stage 1 · Outer</span>
+        <strong>AuditLoggingFilter</strong>
+        <span class="stage-desc">Times call &amp; logs to <code>AuditLog</code></span>
+      </div>
+      <div class="stage-arrow">→</div>
+      <div id="stageRate" class="stage-card">
+        <span class="stage-num">Stage 2 · Guard</span>
+        <strong>ValidationAndRateLimitFilter</strong>
+        <span class="stage-desc">Validates args &amp; 3/2s sliding window</span>
+      </div>
+      <div class="stage-arrow">→</div>
+      <div id="stageNorm" class="stage-card">
+        <span class="stage-num">Stage 3 · Transform</span>
+        <strong>ArgumentNormalizationFilter</strong>
+        <span class="stage-desc">Trims strings &amp; uppercases symbol</span>
+      </div>
+      <div class="stage-arrow">→</div>
+      <div id="stageHub" class="stage-card">
+        <span class="stage-num">Target · Hub</span>
+        <strong>OrderHub::SubmitOrder</strong>
+        <span class="stage-desc">Executes with normalized args</span>
+      </div>
+    </section>
+
+    <section class="grid-main">
+      <article class="panel">
+        <h2>Interactive Order Invoker</h2>
+        <form id="orderForm" class="form-grid mt-sm">
+          <label class="field">
+            <span>Symbol</span>
+            <input id="symbolInput" type="text" value="DXN" />
+          </label>
+          <label class="field">
+            <span>Quantity</span>
+            <input id="qtyInput" type="number" value="10" />
+          </label>
+          <label class="field">
+            <span>Note</span>
+            <input id="noteInput" type="text" value="Limit buy" />
+          </label>
+          <div class="field field-btn">
+            <span>&nbsp;</span>
+            <button type="submit" class="btn btn-primary">Submit Order</button>
+          </div>
+        </form>
+
+        <div class="preset-bar mt-sm">
+          <button id="messyBtn" class="btn btn-accent" type="button">Send Messy Input (Normalize)</button>
+          <button id="burstBtn" class="btn btn-warn" type="button">Send Burst (5x — Trigger Rate Limit)</button>
+          <button id="invalidBtn" class="btn btn-secondary" type="button">Send Invalid Input (Validation)</button>
+          <button id="internalErrBtn" class="btn btn-danger" type="button">Trigger Internal Error (Masked)</button>
+        </div>
+
+        <h3 class="subhead mt-md">Invocation Results &amp; Filter Diff</h3>
+        <div id="resultFeed" class="result-feed"></div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Live <code>AuditLoggingFilter</code> Stream</h2>
+          <button id="reloadAuditBtn" class="btn-link" type="button">Reload Trail</button>
+        </div>
+        <p class="hint">
+          Updated in real time by <code>AuditLoggingFilter</code> for both this browser and the
+          always-running Rust companion client.
+        </p>
+        <div class="table-wrap mt-sm">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Method</th>
+                <th>Outcome</th>
+                <th>Duration</th>
+              </tr>
+            </thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
