@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "ex-client-04-server"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query", "ws", "json"] }
+bytes = "1.7"
+dxn-signalr-macros = { path = "../../../../crates/dxn-signalr-macros" }
+dxn-signalr-protocol = { path = "../../../../crates/dxn-signalr-protocol" }
+dxn-signalr-server = { path = "../../../../crates/dxn-signalr-server", features = ["macros"] }
+dxn-signalr-server-tokio = { path = "../../../../crates/dxn-signalr-server-tokio", features = ["axum"] }
+env_logger = "0.11"
+futures-channel = { version = "0.3", features = ["sink"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc", "sink"] }
+http-body-util = "0.1.3"
+hyper = { version = "1.11", default-features = false, features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio", "service"] }
+log = "0.4.29"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "net", "time", "sync", "signal"] }

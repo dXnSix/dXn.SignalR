@@ -1,0 +1,262 @@
+use std::{
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+
+use axum::{routing::get, Json, Router};
+use dxn_signalr_macros::hub;
+use dxn_signalr_server::{
+    DefaultHubActivator, DefaultHubDispatcher, DefaultHubLifetimeManager,
+    DefaultHubProtocolResolver, DefaultUserIdProvider, EncodedArg, Hub, HubCallerClients,
+    HubCallerContext, HubConnectionHandler, HubOptions, ServerError, ServiceProvider, SystemClock,
+};
+use dxn_signalr_server_tokio::{
+    ConnectionOptions, HttpConnectionDispatcher, HttpConnectionDispatcherOptions,
+    HttpConnectionManager, SignalRRouterExt,
+};
+use serde::{Deserialize, Serialize};
+use tokio::net::TcpListener;
+
+/// PascalCase telemetry payload matching ASP.NET Core MessagePack DTO naming conventions.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct TelemetrySample {
+    pub device_id: String,
+    pub sequence: u64,
+    pub cpu_percent: f64,
+    pub memory_mb: u32,
+    pub tags: Vec<String>,
+}
+
+/// camelCase summary returned per ingested batch.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchSummary {
+    pub accepted_count: u32,
+    pub average_cpu: f64,
+    pub peak_cpu: f64,
+    pub total_ingested: u64,
+}
+
+/// camelCase live alert pushed from the hub to subscribed clients.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MetricAlert {
+    pub device_id: String,
+    pub sequence: u64,
+    pub cpu_percent: f64,
+    pub severity: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerStats {
+    pub total_samples: u64,
+    pub total_alerts: u64,
+    pub protocol: String,
+}
+
+#[derive(Default)]
+struct TelemetryState {
+    total_samples: AtomicU64,
+    total_alerts: AtomicU64,
+}
+
+pub struct TelemetryHub {
+    state: Arc<TelemetryState>,
+}
+
+impl TelemetryHub {
+    fn new(state: Arc<TelemetryState>) -> Self {
+        Self { state }
+    }
+}
+
+impl Hub for TelemetryHub {}
+
+#[hub]
+impl TelemetryHub {
+    #[hub_method("IngestBatch")]
+    pub async fn ingest_batch(
+        &self,
+        clients: Arc<dyn HubCallerClients>,
+        samples: Vec<TelemetrySample>,
+    ) -> Result<BatchSummary, ServerError> {
+        let count = samples.len() as u32;
+        let mut sum_cpu = 0.0_f64;
+        let mut peak_cpu = 0.0_f64;
+
+        for sample in &samples {
+            sum_cpu += sample.cpu_percent;
+            if sample.cpu_percent > peak_cpu {
+                peak_cpu = sample.cpu_percent;
+            }
+            if sample.cpu_percent >= 90.0 {
+                self.state.total_alerts.fetch_add(1, Ordering::SeqCst);
+                let alert = MetricAlert {
+                    device_id: sample.device_id.clone(),
+                    sequence: sample.sequence,
+                    cpu_percent: sample.cpu_percent,
+                    severity: "critical".to_string(),
+                };
+                let arg = EncodedArg::from_serialize(&alert)?;
+                clients.caller().send_core("MetricAlert", &[arg]).await?;
+            }
+        }
+
+        let total_ingested = self
+            .state
+            .total_samples
+            .fetch_add(u64::from(count), Ordering::SeqCst)
+            + u64::from(count);
+        let average_cpu = if count > 0 {
+            sum_cpu / f64::from(count)
+        } else {
+            0.0
+        };
+
+        Ok(BatchSummary {
+            accepted_count: count,
+            average_cpu,
+            peak_cpu,
+            total_ingested,
+        })
+    }
+
+    #[hub_method("PushSample")]
+    pub async fn push_sample(
+        &self,
+        clients: Arc<dyn HubCallerClients>,
+        sample: TelemetrySample,
+    ) -> Result<(), ServerError> {
+        self.state.total_samples.fetch_add(1, Ordering::SeqCst);
+        if sample.cpu_percent >= 85.0 {
+            self.state.total_alerts.fetch_add(1, Ordering::SeqCst);
+            let alert = MetricAlert {
+                device_id: sample.device_id,
+                sequence: sample.sequence,
+                cpu_percent: sample.cpu_percent,
+                severity: if sample.cpu_percent >= 95.0 {
+                    "critical"
+                } else {
+                    "warning"
+                }
+                .to_string(),
+            };
+            let arg = EncodedArg::from_serialize(&alert)?;
+            clients.caller().send_core("MetricAlert", &[arg]).await?;
+        }
+        Ok(())
+    }
+
+    #[hub_method("GetStats")]
+    pub fn get_stats(&self, ctx: &HubCallerContext) -> ServerStats {
+        let protocol = ctx
+            .connection()
+            .protocol()
+            .map(|p| p.name().to_string())
+            .unwrap_or_else(|| "unknown".to_string());
+        ServerStats {
+            total_samples: self.state.total_samples.load(Ordering::SeqCst),
+            total_alerts: self.state.total_alerts.load(Ordering::SeqCst),
+            protocol,
+        }
+    }
+}
+
+fn env_port() -> u16 {
+    std::env::var("PORT")
+        .ok()
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .unwrap_or(0)
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
+    let state = Arc::new(TelemetryState::default());
+    let lifetime = Arc::new(DefaultHubLifetimeManager::new());
+    let hub = Arc::new(TelemetryHub::new(state.clone()));
+    let descriptor = Arc::new(TelemetryHub::build_hub_descriptor(
+        "TelemetryHub",
+        hub.clone(),
+    )?);
+
+    let services = Arc::new(ServiceProvider::new());
+    services.register_arc(hub);
+
+    let activator_state = state.clone();
+    let activator = Arc::new(DefaultHubActivator::new(move || {
+        TelemetryHub::new(activator_state.clone())
+    }));
+
+    let mut hub_options = HubOptions::new();
+    hub_options.enable_detailed_errors = Some(true);
+    hub_options.maximum_receive_message_size = Some(4 * 1024 * 1024);
+
+    let dispatcher = Arc::new(DefaultHubDispatcher::new(
+        descriptor,
+        activator,
+        lifetime.clone(),
+        hub_options.clone(),
+        services,
+    ));
+    let handler = Arc::new(HubConnectionHandler::new(
+        dispatcher,
+        lifetime,
+        Arc::new(DefaultHubProtocolResolver::with_default_protocols()),
+        Arc::new(DefaultUserIdProvider),
+        hub_options,
+        Arc::new(SystemClock),
+    ));
+
+    let manager = Arc::new(HttpConnectionManager::new(
+        ConnectionOptions::default(),
+        Arc::new(SystemClock),
+    ));
+    let scan_manager = manager.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(5));
+        loop {
+            interval.tick().await;
+            let _ = scan_manager.scan().await;
+        }
+    });
+
+    let http_dispatcher = Arc::new(HttpConnectionDispatcher::new(manager));
+    let app = Router::new()
+        .route(
+            "/health",
+            get(|| async {
+                Json(serde_json::json!({
+                    "status": "ready",
+                    "hub": "/telemetry",
+                    "protocols": ["json", "messagepack"]
+                }))
+            }),
+        )
+        .map_connection_handler(
+            "/telemetry",
+            http_dispatcher,
+            handler,
+            HttpConnectionDispatcherOptions::new(),
+        );
+
+    let addr = SocketAddr::from(([127, 0, 0, 1], env_port()));
+    let listener = TcpListener::bind(addr).await?;
+    let bound = listener.local_addr()?;
+    log::info!("telemetry-server listening on http://{bound} (hub: /telemetry)");
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+
+    Ok(())
+}
