@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "dxn-signalr-cloudflare-fixture"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+description = "Cloudflare Workers and SQLite Durable Objects SignalR E2E test fixture."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+dxn-signalr-cloudflare = { path = "../../crates/dxn-signalr-cloudflare", features = ["messagepack"] }
+dxn-signalr-protocol = { path = "../../crates/dxn-signalr-protocol", features = ["messagepack"] }
+dxn-signalr-server = { path = "../../crates/dxn-signalr-server", features = ["messagepack"] }
+base64 = "0.22.1"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.149", features = ["raw_value"] }
+worker = { version = "0.9", default-features = false }

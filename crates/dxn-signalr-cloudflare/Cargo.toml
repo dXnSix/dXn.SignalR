@@ -22,12 +22,26 @@ messagepack = ["dxn-signalr-protocol/messagepack", "dxn-signalr-server/messagepa
 [dependencies]
 dxn-signalr-protocol = { path = "../dxn-signalr-protocol" }
 dxn-signalr-server = { path = "../dxn-signalr-server" }
+base64 = "0.22.1"
+bytes = "1.7"
+futures-channel = "0.3"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+hmac = "0.12"
+log = "0.4.29"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.149", features = ["raw_value"] }
+sha2 = "0.10"
 thiserror = "2.0.17"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-worker = { version = "0.5", default-features = false }
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+worker = { version = "0.9", default-features = false }
 
 [dev-dependencies]
 dxn-signalr-server = { path = "../dxn-signalr-server", features = ["test-support"] }
+futures-executor = "0.3"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
