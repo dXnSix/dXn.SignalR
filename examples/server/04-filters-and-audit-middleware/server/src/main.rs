@@ -1,15 +1,21 @@
 use std::{
     collections::HashMap,
     net::SocketAddr,
+    path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
-use axum::{routing::get, Json, Router};
+use axum::{
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
 use dxn_signalr_server::{
     hub, protocol::BoxFuture, DefaultHubActivator, DefaultHubDispatcher, DefaultHubLifetimeManager,
     DefaultHubProtocolResolver, DefaultUserIdProvider, EncodedArg, Hub, HubConnectionHandler,
-    HubDisconnectedNext, HubException, HubFilter, HubFilterNext, HubInvocationContext,
+    HubContext, HubDisconnectedNext, HubException, HubFilter, HubFilterNext, HubInvocationContext,
     HubLifetimeContext, HubLifetimeNext, HubOptions, ServerError, ServiceProvider, SystemClock,
 };
 use dxn_signalr_server_tokio::{
@@ -30,12 +36,20 @@ pub struct AuditEntry {
     pub duration_micros: u64,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct AuditLog {
     entries: Arc<Mutex<Vec<AuditEntry>>>,
+    hub_context: Option<HubContext<OrderHub>>,
 }
 
 impl AuditLog {
+    fn new(hub_context: HubContext<OrderHub>) -> Self {
+        Self {
+            entries: Arc::new(Mutex::new(Vec::new())),
+            hub_context: Some(hub_context),
+        }
+    }
+
     fn record(&self, entry: AuditEntry) {
         log::info!(
             "[audit] event={} hub={} conn={} method={:?} outcome={} ({}us)",
@@ -46,8 +60,22 @@ impl AuditLog {
             entry.outcome,
             entry.duration_micros
         );
-        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.push(entry);
+        {
+            let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.push(entry.clone());
+            if guard.len() > 200 {
+                let excess = guard.len() - 200;
+                guard.drain(0..excess);
+            }
+        }
+        if let Some(ref ctx) = self.hub_context {
+            if let Ok(arg) = EncodedArg::from_serialize(&entry) {
+                let ctx = ctx.clone();
+                tokio::spawn(async move {
+                    let _ = ctx.clients().all().send_core("AuditEvent", &[arg]).await;
+                });
+            }
+        }
     }
 
     fn snapshot(&self) -> Vec<AuditEntry> {
@@ -314,6 +342,42 @@ impl OrderHub {
     }
 }
 
+#[derive(Clone)]
+struct WebAssets {
+    web_root: PathBuf,
+    vendor_dir: PathBuf,
+}
+
+impl WebAssets {
+    fn from_env() -> Self {
+        let web_root = std::env::var("WEB_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("web"));
+        let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
+        Self {
+            web_root,
+            vendor_dir,
+        }
+    }
+
+    async fn serve_file(path: PathBuf, content_type: &'static str) -> Response {
+        match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
+            Ok(Ok(bytes)) => (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            _ => (StatusCode::NOT_FOUND, "asset not found").into_response(),
+        }
+    }
+}
+
 fn env_port() -> u16 {
     for key in ["PORT", "ASPNETCORE_HTTP_PORTS"] {
         if let Ok(raw) = std::env::var(key) {
@@ -329,10 +393,11 @@ fn env_port() -> u16 {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    let audit = AuditLog::default();
+    let lifetime = Arc::new(DefaultHubLifetimeManager::new());
+    let hub_context = HubContext::<OrderHub>::new(lifetime.clone());
+    let audit = AuditLog::new(hub_context);
     let hub = Arc::new(OrderHub::new(audit.clone()));
     let descriptor = Arc::new(OrderHub::build_hub_descriptor("OrderHub", hub)?);
-    let lifetime = Arc::new(DefaultHubLifetimeManager::new());
 
     let services = Arc::new(ServiceProvider::new());
     services.register(audit.clone());
@@ -384,16 +449,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let assets = WebAssets::from_env();
+    let idx_path = assets.web_root.join("index.html");
+    let app_js_path = assets.web_root.join("app.js");
+    let css_path = assets.web_root.join("style.css");
+    let signalr_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr/dist/browser/signalr.min.js");
+    let msgpack_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr-protocol-msgpack/dist/browser/signalr-protocol-msgpack.min.js");
+
     let app = Router::new()
         .route(
             "/",
-            get(|| async {
-                Json(serde_json::json!({
-                    "example": "04-filters-and-audit-middleware",
-                    "status": "ready",
-                    "hub": "/hubs/orders",
-                    "health": "/health"
-                }))
+            get(move || WebAssets::serve_file(idx_path.clone(), "text/html; charset=utf-8")),
+        )
+        .route(
+            "/app.js",
+            get(move || {
+                WebAssets::serve_file(app_js_path.clone(), "application/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/style.css",
+            get(move || WebAssets::serve_file(css_path.clone(), "text/css; charset=utf-8")),
+        )
+        .route(
+            "/vendor/signalr.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    signalr_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/vendor/signalr-protocol-msgpack.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    msgpack_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
             }),
         )
         .route(

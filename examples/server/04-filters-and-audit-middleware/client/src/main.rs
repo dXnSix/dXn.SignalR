@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use dxn_signalr_client::{ErrorKind, SignalRClient};
 use serde::Deserialize;
 
@@ -42,6 +44,7 @@ fn parse_endpoint(raw: &str) -> Result<(bool, String, u16), Box<dyn std::error::
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let endpoint = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL is not set. Run via `aspire run` or set SIGNALR_URL=http://127.0.0.1:<port>."
     })?;
@@ -150,7 +153,60 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .any(|e| e.outcome.contains("Rate limit exceeded")));
 
-    client.stop().await;
     log::info!("04-filters-and-audit-middleware live verification PASSED!");
+
+    if once_mode {
+        client.stop().await;
+        return Ok(());
+    }
+
+    log::info!(
+        "Rust order client staying online sending periodic audited orders... (Ctrl+C to stop)"
+    );
+    let mut order_tick = tokio::time::interval(Duration::from_secs(14));
+    order_tick.tick().await;
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut seq = 1i32;
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("shutdown signal received, disconnecting order client...");
+                break;
+            }
+            _ = order_tick.tick() => {
+                let raw_symbol = match seq % 3 {
+                    0 => "  nvda  ",
+                    1 => "  aapl  ",
+                    _ => "  msft  ",
+                };
+                let qty = (seq % 20) + 1;
+                let raw_note = format!("  rust-peer scheduled order #{seq}  ");
+                match client
+                    .invoke_with_args::<OrderReceipt, _>("SubmitOrder".to_string(), |args| {
+                        args.argument(raw_symbol).argument(qty).argument(&raw_note);
+                    })
+                    .await
+                {
+                    Ok(rec) => {
+                        log::info!(
+                            "[rust-peer] normalized order #{seq}: '{raw_symbol}' -> '{}' qty={} note='{}'",
+                            rec.symbol,
+                            rec.quantity,
+                            rec.note
+                        );
+                        seq = seq.wrapping_add(1);
+                    }
+                    Err(err) => {
+                        log::warn!("[rust-peer] periodic order failed: {err}");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    client.stop().await;
     Ok(())
 }

@@ -9,7 +9,10 @@ use http::{Method, Request, StatusCode};
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
 use serde::Deserialize;
-use tokio::{net::TcpStream, sync::Notify};
+use tokio::{
+    net::TcpStream,
+    sync::{mpsc, Notify},
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,6 +140,7 @@ async fn wait_for_len<T>(
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let endpoint = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL is not set. Run via `aspire run` or set SIGNALR_URL=http://127.0.0.1:<port>."
     })?;
@@ -176,9 +180,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         bob_jwt.expires_utc_ms
     );
 
-    // Capture Alice's negotiated connectionToken from the WebSocket upgrade URL via request hook.
+    // Capture Alice's and Bob's negotiated connectionTokens via request hooks for live POST /refresh.
     let alice_conn_token: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let token_slot = alice_conn_token.clone();
+    let alice_slot = alice_conn_token.clone();
     let alice_token_str = alice_jwt_v1.token.clone();
     let mut alice = SignalRClient::connect_with(&host, "hubs/enterprise", move |c| {
         if secure {
@@ -188,7 +192,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         c.with_port(i32::from(port));
         c.authenticate_bearer(alice_token_str.clone());
-        let slot = token_slot.clone();
+        let slot = alice_slot.clone();
         c.with_request_hook(move |req| {
             if let Some(tok) = extract_id_param(req.url()) {
                 *slot.lock().expect("lock") = Some(tok);
@@ -197,6 +201,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     })
     .await?;
 
+    let bob_conn_token: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let bob_slot = bob_conn_token.clone();
     let bob_token_str = bob_jwt.token.clone();
     let mut bob = SignalRClient::connect_with(&host, "hubs/enterprise", move |c| {
         if secure {
@@ -206,6 +212,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         c.with_port(i32::from(port));
         c.authenticate_bearer(bob_token_str.clone());
+        let slot = bob_slot.clone();
+        c.with_request_hook(move |req| {
+            if let Some(tok) = extract_id_param(req.url()) {
+                *slot.lock().expect("lock") = Some(tok);
+            }
+        });
     })
     .await?;
 
@@ -222,10 +234,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     );
 
+    let (bob_inbox_tx, mut bob_inbox_rx) = mpsc::unbounded_channel::<(String, String)>();
     let bob_notifs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let bob_notify = Arc::new(Notify::new());
     let bn_list = bob_notifs.clone();
     let bn = bob_notify.clone();
+    let bob_tx = bob_inbox_tx;
     let bob_user_reg = bob.register_typed(
         "UserNotification",
         move |_ctx, (sender, msg): (String, String)| {
@@ -235,6 +249,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .expect("lock")
                 .push(format!("{sender}:{msg}"));
             bn.notify_waiters();
+            let _ = bob_tx.send((sender, msg));
         },
     );
 
@@ -248,6 +263,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ba_list.lock().expect("lock").push(format!("{admin}:{msg}"));
             ba.notify_waiters();
         });
+
+    let bob_refresh_reg = bob.register_typed(
+        "AuthRefreshed",
+        move |_ctx, (role, gen): (String, String)| {
+            log::info!("[bob] AuthRefreshed callback: role={role}, gen={gen}");
+        },
+    );
 
     // 3. Verify Alice's initial ClaimsPrincipal and that `#[authorize("Admin")]` rejects User role.
     let who: CallerIdentity = alice.invoke("WhoAmI".to_string()).await?;
@@ -279,17 +301,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // 5. Negative `POST /hubs/enterprise/refresh` checks:
-    let conn_token = alice_conn_token
+    let alice_tok = alice_conn_token
         .lock()
         .expect("lock")
         .clone()
         .ok_or("failed to capture Alice's connectionToken")?;
+    let bob_tok = bob_conn_token
+        .lock()
+        .expect("lock")
+        .clone()
+        .ok_or("failed to capture Bob's connectionToken")?;
 
     // 5a. Query-only `?id=` without `X-SignalR-Connection-Token` header -> 400 Bad Request.
     let (st_400, _) = send_http_post(
         &host,
         port,
-        &format!("/hubs/enterprise/refresh?id={conn_token}"),
+        &format!("/hubs/enterprise/refresh?id={alice_tok}"),
         &[("authorization", format!("Bearer {}", alice_jwt_v1.token))],
         Vec::new(),
     )
@@ -303,7 +330,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         port,
         "/hubs/enterprise/refresh",
         &[
-            ("x-signalr-connection-token", conn_token.clone()),
+            ("x-signalr-connection-token", alice_tok.clone()),
             ("authorization", format!("Bearer {}", bob_jwt.token)),
         ],
         Vec::new(),
@@ -319,7 +346,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         port,
         "/hubs/enterprise/refresh",
         &[
-            ("x-signalr-connection-token", conn_token),
+            ("x-signalr-connection-token", alice_tok.clone()),
             ("authorization", format!("Bearer {}", alice_jwt_v2.token)),
         ],
         Vec::new(),
@@ -351,12 +378,92 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "alice:Cluster maintenance complete"
     );
 
+    log::info!("05-auth-jwt-and-refresh live verification PASSED!");
+
+    if once_mode {
+        alice_refresh_reg.unregister();
+        bob_refresh_reg.unregister();
+        bob_user_reg.unregister();
+        bob_alert_reg.unregister();
+        alice.stop().await;
+        bob.stop().await;
+        return Ok(());
+    }
+
+    // Drain initial message sent during showcase before entering interactive responder loop.
+    while bob_inbox_rx.try_recv().is_ok() {}
+
+    log::info!(
+        "Rust peers 'alice' (Admin) and 'bob' (User) staying online with automatic JWT rotation via POST /refresh... (Ctrl+C to stop)"
+    );
+
+    let mut alice_gen = 2u32;
+    let mut bob_gen = 1u32;
+    let mut refresh_tick = tokio::time::interval(Duration::from_secs(45));
+    refresh_tick.tick().await;
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("shutdown signal received, disconnecting auth clients...");
+                break;
+            }
+            Some((sender, msg)) = bob_inbox_rx.recv() => {
+                if sender != "bob" && sender != "alice" {
+                    let reply = format!("Ack from Rust user 'bob': received \"{msg}\"");
+                    if let Err(err) = bob
+                        .invoke_with_args::<(), _>("NotifyUser".to_string(), |args| {
+                            args.argument(&sender).argument(&reply);
+                        })
+                        .await
+                    {
+                        log::warn!("[bob] failed to reply to {sender}: {err}");
+                    }
+                }
+            }
+            _ = refresh_tick.tick() => {
+                alice_gen += 1;
+                bob_gen += 1;
+                if let Ok(a_jwt) = fetch_jwt(&host, port, "alice", "Admin", alice_gen).await {
+                    let _ = send_http_post(
+                        &host,
+                        port,
+                        "/hubs/enterprise/refresh",
+                        &[
+                            ("x-signalr-connection-token", alice_tok.clone()),
+                            ("authorization", format!("Bearer {}", a_jwt.token)),
+                        ],
+                        Vec::new(),
+                    )
+                    .await;
+                }
+                if let Ok(b_jwt) = fetch_jwt(&host, port, "bob", "User", bob_gen).await {
+                    let _ = send_http_post(
+                        &host,
+                        port,
+                        "/hubs/enterprise/refresh",
+                        &[
+                            ("x-signalr-connection-token", bob_tok.clone()),
+                            ("authorization", format!("Bearer {}", b_jwt.token)),
+                        ],
+                        Vec::new(),
+                    )
+                    .await;
+                }
+                log::info!(
+                    "[auth-rotation] rotated live JWTs via POST /refresh (alice=Admin gen={alice_gen}, bob=User gen={bob_gen})"
+                );
+            }
+        }
+    }
+
     alice_refresh_reg.unregister();
+    bob_refresh_reg.unregister();
     bob_user_reg.unregister();
     bob_alert_reg.unregister();
     alice.stop().await;
     bob.stop().await;
-
-    log::info!("05-auth-jwt-and-refresh live verification PASSED!");
     Ok(())
 }

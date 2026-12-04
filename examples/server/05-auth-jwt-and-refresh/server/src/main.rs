@@ -1,5 +1,6 @@
 use std::{
     net::SocketAddr,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -385,12 +386,27 @@ impl ConnectionHandler for AuthAwareHubHandler {
             );
             let mut lifetime_connected = false;
             let mut hub_connected = false;
+            let mut keep_alive_tick = tokio::time::interval(Duration::from_secs(5));
+            keep_alive_tick.tick().await;
 
             while !connection.connection_aborted.is_cancelled()
                 && !hub_conn.connection_aborted().is_cancelled()
             {
-                let Some(frame) = connection.inbound.next().await else {
-                    break;
+                let frame = tokio::select! {
+                    maybe_frame = connection.inbound.next() => {
+                        let Some(f) = maybe_frame else { break; };
+                        f
+                    }
+                    _ = keep_alive_tick.tick() => {
+                        if let Ok(tick_actions) = machine.step_tick(clock.now_epoch_ms()) {
+                            for action in tick_actions {
+                                if let ServerAction::SendFrame(frame) = action {
+                                    let _ = hub_conn.sink().send_frame(frame).await;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                 };
                 let was_handshaked = machine.snapshot().handshake_completed;
                 let actions = machine.step_frame(frame, clock.now_epoch_ms())?;
@@ -480,6 +496,42 @@ async fn issue_token_handler(Json(req): Json<IssueTokenRequest>) -> Response {
         })
         .into_response(),
         Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err).into_response(),
+    }
+}
+
+#[derive(Clone)]
+struct WebAssets {
+    web_root: PathBuf,
+    vendor_dir: PathBuf,
+}
+
+impl WebAssets {
+    fn from_env() -> Self {
+        let web_root = std::env::var("WEB_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("web"));
+        let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
+        Self {
+            web_root,
+            vendor_dir,
+        }
+    }
+
+    async fn serve_file(path: PathBuf, content_type: &'static str) -> Response {
+        match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
+            Ok(Ok(bytes)) => (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            _ => (StatusCode::NOT_FOUND, "asset not found").into_response(),
+        }
     }
 }
 
@@ -577,17 +629,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .layer(middleware::from_fn(jwt_auth_middleware));
 
+    let assets = WebAssets::from_env();
+    let idx_path = assets.web_root.join("index.html");
+    let app_js_path = assets.web_root.join("app.js");
+    let css_path = assets.web_root.join("style.css");
+    let signalr_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr/dist/browser/signalr.min.js");
+    let msgpack_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr-protocol-msgpack/dist/browser/signalr-protocol-msgpack.min.js");
+
     let app = Router::new()
         .route(
             "/",
-            get(|| async {
-                Json(serde_json::json!({
-                    "example": "05-auth-jwt-and-refresh",
-                    "status": "ready",
-                    "hub": "/hubs/enterprise",
-                    "tokenEndpoint": "/auth/token",
-                    "health": "/health"
-                }))
+            get(move || WebAssets::serve_file(idx_path.clone(), "text/html; charset=utf-8")),
+        )
+        .route(
+            "/app.js",
+            get(move || {
+                WebAssets::serve_file(app_js_path.clone(), "application/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/style.css",
+            get(move || WebAssets::serve_file(css_path.clone(), "text/css; charset=utf-8")),
+        )
+        .route(
+            "/vendor/signalr.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    signalr_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/vendor/signalr-protocol-msgpack.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    msgpack_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
             }),
         )
         .route(

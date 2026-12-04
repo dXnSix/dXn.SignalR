@@ -1,3 +1,11 @@
+use std::{
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+
 use dxn_signalr_client::{CallbackHandler, InvocationContext, SignalRClient};
 use futures::stream;
 use serde::{Deserialize, Serialize};
@@ -44,6 +52,14 @@ struct WorkerHealth {
     queue_depth: u32,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkerInfo {
+    connection_id: String,
+    worker_name: String,
+    kind: String,
+}
+
 fn parse_endpoint(raw: &str) -> Result<(bool, String, u16), Box<dyn std::error::Error>> {
     let trimmed = raw.trim().trim_end_matches('/');
     let (secure, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
@@ -65,6 +81,7 @@ fn parse_endpoint(raw: &str) -> Result<(bool, String, u16), Box<dyn std::error::
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    let once_mode = std::env::args().any(|a| a == "--once");
     let endpoint = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL is not set. Run via `aspire run` or set SIGNALR_URL=http://127.0.0.1:<port>."
     })?;
@@ -81,11 +98,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         c.with_port(i32::from(port));
     })?;
 
-    let confirm_reg = client.register("ConfirmBatch".to_string(), |mut ctx| {
+    let handled_batches = Arc::new(AtomicU32::new(0));
+    let batches_ref = handled_batches.clone();
+    let confirm_reg = client.register("ConfirmBatch".to_string(), move |mut ctx| {
         assert!(ctx.expects_result(), "ConfirmBatch must expect a result");
         let batch_id: String = ctx.argument(0).unwrap_or_default();
         let item_count: i64 = ctx.argument(1).unwrap_or_default();
-        log::info!("[worker] server asked to confirm batch '{batch_id}' ({item_count} items)");
+        let seq = batches_ref.fetch_add(1, Ordering::SeqCst) + 1;
+        log::info!(
+            "[edge-worker-01] server asked to confirm batch '{batch_id}' ({item_count} items, total_handled={seq})"
+        );
         InvocationContext::spawn(async move {
             let ack = WorkerAck {
                 batch_id,
@@ -98,14 +120,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     });
 
-    let health_reg = client.register("HealthCheck".to_string(), |mut ctx| {
+    let queue_ref = handled_batches;
+    let health_reg = client.register("HealthCheck".to_string(), move |mut ctx| {
         assert!(ctx.expects_result(), "HealthCheck must expect a result");
-        log::info!("[worker] server requested live HealthCheck");
+        let depth = (queue_ref.load(Ordering::SeqCst) % 5) + 1;
+        log::info!("[edge-worker-01] server requested live HealthCheck (queue_depth={depth})");
         InvocationContext::spawn(async move {
             let health = WorkerHealth {
                 worker_name: "edge-worker-01".to_string(),
                 healthy: true,
-                queue_depth: 2,
+                queue_depth: depth,
             };
             if let Err(err) = ctx.complete(health).await {
                 log::error!("failed to return HealthCheck result: {err}");
@@ -114,6 +138,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     client.start().await?;
+
+    let registered: WorkerInfo = client
+        .invoke_with_args("RegisterWorker".to_string(), |args| {
+            args.argument("edge-worker-01").argument("rust");
+        })
+        .await?;
+    log::info!(
+        "registered Rust worker '{}' (kind={}, connection_id={})",
+        registered.worker_name,
+        registered.kind,
+        registered.connection_id
+    );
 
     // 1. Client-to-server upload stream of telemetry samples.
     let samples: Vec<TelemetrySample> = (1..=15)
@@ -179,12 +215,66 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let health: WorkerHealth = client.invoke("ProbeWorkerHealth".to_string()).await?;
     log::info!("ProbeWorkerHealth returned: {health:?}");
     assert!(health.healthy);
-    assert_eq!(health.queue_depth, 2);
+    assert!(health.queue_depth >= 1);
+
+    log::info!("03-upload-and-client-results live verification PASSED!");
+
+    if once_mode {
+        confirm_reg.unregister();
+        health_reg.unregister();
+        client.stop().await;
+        return Ok(());
+    }
+
+    log::info!(
+        "Rust worker 'edge-worker-01' staying online to answer ConfirmBatch/HealthCheck RPCs and upload periodic telemetry... (Ctrl+C to stop)"
+    );
+
+    let mut upload_tick = tokio::time::interval(Duration::from_secs(18));
+    upload_tick.tick().await;
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut batch_num = 1u32;
+
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                log::info!("shutdown signal received, disconnecting edge-worker-01...");
+                break;
+            }
+            _ = upload_tick.tick() => {
+                let batch_samples: Vec<TelemetrySample> = (1..=6)
+                    .map(|seq| TelemetrySample {
+                        sensor_id: format!("edge-rack-{batch_num:02}"),
+                        celsius: 21.5 + f64::from((batch_num + seq) % 9) * 0.6,
+                        seq,
+                    })
+                    .collect();
+                match client
+                    .invoke_with_args::<IngestReport, _>("IngestReadings".to_string(), |args| {
+                        args.stream(stream::iter(batch_samples));
+                    })
+                    .await
+                {
+                    Ok(rep) => {
+                        log::info!(
+                            "[edge-worker-01] periodic upload #{batch_num}: {} samples (avg={:.2}°C)",
+                            rep.sample_count,
+                            rep.avg_celsius
+                        );
+                        batch_num = batch_num.wrapping_add(1);
+                    }
+                    Err(err) => {
+                        log::warn!("[edge-worker-01] periodic upload failed: {err}");
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
     confirm_reg.unregister();
     health_reg.unregister();
     client.stop().await;
-
-    log::info!("03-upload-and-client-results live verification PASSED!");
     Ok(())
 }

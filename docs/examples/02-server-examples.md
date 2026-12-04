@@ -1,22 +1,25 @@
 # Tokio Server Examples
 
-Six complete, runnable Rust SignalR server applications under
+Six complete, runnable full-stack Rust SignalR server applications under
 [`examples/server/`](../../examples/server/) show how to build production servers with
 `dxn-signalr-server` and `dxn-signalr-server-tokio`. Every example is orchestrated with
 **.NET Aspire** (`aspire run`), allocates dynamic ports with zero hardcoded endpoints, compiles
-against a shared build cache (`artifacts-temp/examples-target`), and launches both the Tokio
-SignalR server and a companion live `dxn-signalr-client` driver that exercises every hub feature
-immediately in the Aspire Dashboard.
+against a shared build cache (`artifacts-temp/examples-target`), serves a tailored dark-mode
+**interactive web frontend directly at `GET /`** (using locally vendored `@microsoft/signalr`
+assets with zero CDN links), and launches an always-running companion `dxn-signalr-client` service
+that verifies every hub feature and stays **`Running`** continuously to interact live with your
+browser!
 
 ## Prerequisites
 
 - **Rust 1.97+** (`rustup`, `cargo`)
 - **.NET 10 SDK** (`dotnet --version`)
 - **Aspire CLI** (`aspire --version`, matching `Aspire.Hosting.AppHost` `17.0.1`)
+- **pnpm** (only invoked automatically via `tools-node-install` if `tools-node/node_modules/@microsoft/signalr/dist/browser/signalr.min.js` is not yet installed)
 
 ## Quick start (any example)
 
-Every example uses the same three-step workflow:
+Every example uses the same workflow:
 
 ```bash
 cd examples/server/<example-directory>
@@ -33,14 +36,18 @@ aspire run
 When `aspire run` starts:
 
 1. Aspire builds the example's `server` and `client` Rust binaries into
-   `artifacts-temp/examples-target` (shared across all examples for fast incremental rebuilds).
-2. Aspire starts the Tokio SignalR server with a dynamically assigned `PORT` (plus `HTTPS_PORT`
-   and an ephemeral development certificate for example `06`) and polls `GET /health` until the
-   server reports ready.
-3. Once `/health` is green, Aspire runs the companion `dxn-signalr-client` executable with
-   `SIGNALR_URL` pointed at the server's dynamic endpoint. The client exercises every hub feature
-   live, prints structured verification logs to the Aspire Dashboard, and exits with code `0` while
-   the server remains running for interactive exploration.
+   `artifacts-temp/examples-target` (shared across all examples for fast incremental rebuilds) and
+   provisions `tools-node` vendor packages if `signalr.min.js` is absent.
+2. Aspire starts the Tokio SignalR server with `WEB_ROOT`, `SIGNALR_VENDOR_DIR`, and a dynamically
+   assigned `PORT` (plus `HTTPS_PORT` and an ephemeral development certificate for example `06`),
+   serving the interactive web app at `/` and polling `GET /health` until ready.
+3. Once `/health` is green, Aspire launches the companion `dxn-signalr-client` executable with
+   `SIGNALR_URL` pointed at the server's dynamic endpoint. The client runs its initial verification
+   showcase, logs `PASSED!`, and then **stays `Running` (green in the Aspire Dashboard)**
+   continuously, participating live in the hub with your browser until stopped (pass `--once` to
+   the client binary for single-shot smoke runs).
+4. **Click the server's HTTP endpoint URL in the Aspire Dashboard** to open the tailored
+   interactive web playground immediately in your browser!
 
 ## Example catalog
 
@@ -71,8 +78,16 @@ aspire run
 ### Aspire Dashboard resources
 
 - `chat-server-build` / `chat-client-build` — Cargo build tasks targeting `artifacts-temp/examples-target`.
-- `macro-chat-server` — Axum server exposing `GET /health` and `/hubs/chat` via `SignalRRouterExt::map_hub`.
-- `macro-chat-client` — Connects 3 concurrent clients (`Alice`, `Bob`, `Charlie`).
+- `macro-chat-server` — Axum server serving the Interactive Room Chat UI at `/`, `GET /health`, and `/hubs/chat` via `SignalRRouterExt::map_hub`.
+- `macro-chat-client` — Runs the 3-client (`Alice`, `Bob`, `Charlie`) showcase and keeps Rust peer **`Alice (Rust)`** continuously `Running` in `#rust-room` to greet and reply to your browser live.
+
+### Interactive Web UI (`GET /`)
+
+Click the `macro-chat-server` HTTP endpoint in the Aspire Dashboard to open the **Interactive Room Chat App**:
+
+- **Switch identity & rooms:** Change your display name, join/leave `#rust-room`, `#general`, `#ops`, or any custom room, and watch live member counts (`GetRooms`).
+- **Chat with the live Rust peer:** Send messages in `#rust-room` (`SendToRoom` via `others_in_group`) and watch `Alice (Rust)` reply live.
+- **Test `all_except` announcements:** Send a `BroadcastExcept` system announcement with an optional **Exclude my own connectionId** toggle.
 
 ### Feature breakdown
 
@@ -113,8 +128,17 @@ aspire run
 ### Aspire Dashboard resources
 
 - `ticker-server-build` / `ticker-client-build` — Builds the macro-free server and MessagePack-enabled client.
-- `builder-stock-ticker-server` — Hosts `/hubs/ticker` over both JSON and MessagePack protocols.
-- `builder-stock-ticker-client` — Connects one JSON client and one MessagePack client simultaneously.
+- `builder-stock-ticker-server` — Serves the Live Market Stock Ticker UI at `/` and hosts `/hubs/ticker` over both JSON and MessagePack protocols.
+- `builder-stock-ticker-client` — Connects simultaneous JSON and MessagePack subscribers, verifies `StreamQuotes` + `CancelInvocation`, and stays continuously `Running` consuming live ticks.
+
+### Interactive Web UI (`GET /`)
+
+Click the `builder-stock-ticker-server` HTTP endpoint in the Aspire Dashboard to open the **Live Market Stock Ticker UI**:
+
+- **Live price cards & SVG sparklines:** Watch `AAPL`, `MSFT`, `NVDA`, and `BTC` stream live from the out-of-band `HubContext` background publisher.
+- **JSON vs MessagePack toggle:** Switch hub protocols live in the header bar and compare JSON vs MessagePack frame sizes from `GetStats`.
+- **Start / Cancel `ServerStream`:** Start `StreamQuotes` for any ticker and click **Cancel Stream** to send `CancelInvocation` and see `Canceled Streams` increment on the server.
+- **Manual market shock:** Click **+5% Surge**, **-5% Flash Drop**, or **Apply Custom %** (`TriggerMarketShock`) to push an immediate shock across all JSON & MessagePack clients.
 
 ### Feature breakdown
 
@@ -158,9 +182,15 @@ aspire run
 ### Aspire Dashboard resources
 
 - `telemetry-server-build` / `telemetry-client-build`
-- `upload-and-client-results-server` — Hosts `/hubs/telemetry`.
-- `upload-and-client-results-client` — Streams telemetry readings and file chunks, and answers
-  server-initiated RPC calls (`ConfirmBatch` and `HealthCheck`).
+- `upload-and-client-results-server` — Serves the Upload Stream & Worker Approval Console at `/` and hosts `/hubs/telemetry`.
+- `upload-and-client-results-client` — Runs upload & RPC verification and stays continuously `Running` as **`edge-worker-01`**, answering browser-triggered `ConfirmBatch`/`HealthCheck` RPCs and uploading periodic telemetry batches.
+
+### Interactive Web UI (`GET /`)
+
+Click the `upload-and-client-results-server` HTTP endpoint in the Aspire Dashboard to open the **Live Upload Stream & Worker Approval Console**:
+
+- **Telemetry & Chunked File Uploads:** Stream custom `TelemetrySample` batches (`IngestReadings`) or chunked file payloads (`UploadChunks`) with live progress bars and throughput counters.
+- **Server-to-Client RPCs (`ConfirmBatch` & `HealthCheck`):** Target **Browser (This Tab)** to trigger an interactive **Approve Batch / Reject Batch** banner, or target **`edge-worker-01` (Rust Companion Worker)** to execute a live server-to-client RPC against the running Rust client.
 
 ### Feature breakdown
 
@@ -202,9 +232,16 @@ aspire run
 ### Aspire Dashboard resources
 
 - `filters-server-build` / `filters-client-build`
-- `filters-audit-server` — Hosts `/hubs/orders` with a 3-stage `HubFilter` pipeline.
-- `filters-audit-client` — Tests normalization, validation rejection, rate-limit rejection,
-  internal error masking, and audit trail inspection.
+- `filters-audit-server` — Serves the Filter Pipeline & Rate-Limit Playground at `/` and hosts `/hubs/orders` with a 3-stage `HubFilter` pipeline.
+- `filters-audit-client` — Verifies normalization, validation, rate-limit, and error-masking rules, then stays continuously `Running` sending periodic audited orders.
+
+### Interactive Web UI (`GET /`)
+
+Click the `filters-audit-server` HTTP endpoint in the Aspire Dashboard to open the **Interactive Filter Pipeline & Rate-Limit Playground**:
+
+- **Live 3-Stage Pipeline Indicator:** Watch `AuditLoggingFilter`, `ValidationAndRateLimitFilter`, `ArgumentNormalizationFilter`, and `OrderHub` highlight pass, transform, or short-circuit states on each call.
+- **Normalization & Rate-Limit Controls:** Click **Send Messy Input** to see whitespace trimming & uppercasing, **Send Burst (5x — Trigger Rate Limit)** to trigger `HubException` after 3 calls in 2 seconds, **Send Invalid Input**, or **Trigger Internal Error (Masked)**.
+- **Live Audit Trail:** Inspect real-time `AuditLoggingFilter` events pushed from both your browser and the always-running Rust client.
 
 ### Feature breakdown
 
@@ -239,9 +276,16 @@ aspire run
 ### Aspire Dashboard resources
 
 - `auth-server-build` / `auth-client-build`
-- `auth-jwt-refresh-server` — Exposes `POST /auth/token` (demo HS256 JWT issuer) and
-  `/hubs/enterprise` (including `/hubs/enterprise/negotiate` and `/hubs/enterprise/refresh`).
-- `auth-jwt-refresh-client` — Runs anonymous, `User`, and refreshed `Admin` sessions live.
+- `auth-jwt-refresh-server` — Serves the JWT Auth & Live Elevation Console at `/`, exposes `POST /auth/token` (demo HS256 JWT issuer), and hosts `/hubs/enterprise` (including `/negotiate` and `/refresh`).
+- `auth-jwt-refresh-client` — Verifies anonymous, `User`, and refreshed `Admin` sessions, then stays continuously `Running` with `alice` (Admin) and `bob` (User) rotating JWTs via `POST /refresh` and answering `Clients.User("bob")` notifications.
+
+### Interactive Web UI (`GET /`)
+
+Click the `auth-jwt-refresh-server` HTTP endpoint in the Aspire Dashboard to open the **Interactive JWT Auth & `POST /refresh` Elevation Console**:
+
+- **Mint JWT & Connect:** Connect anonymously or mint Reader (`User`) / `Admin` HS256 JWTs and inspect the captured `X-SignalR-Connection-Token` and expiration countdown.
+- **Test Policies & Elevate Live:** Try `PublicStatus` (`#[allow_anonymous]`), `WhoAmI` (`#[authorize]`), and `BroadcastAdminAlert` (`#[authorize("Admin")]` — denied as Reader), then click **Elevate to Admin via `POST /refresh`** WITHOUT disconnecting WebSockets and immediately invoke `BroadcastAdminAlert` on the same connection.
+- **Security Guards & User Pushes:** Test `400` (missing header) and `403` (cross-user JWT) refresh guards and send `NotifyUser` messages to `bob` to get a live targeted reply from the Rust client.
 
 ### Feature breakdown
 
@@ -278,10 +322,16 @@ aspire run
 ### Aspire Dashboard resources
 
 - `transports-server-build` / `transports-client-build`
-- `all-transports-tls-h2-server` — Listens on both dynamic HTTP (`PORT`) and dynamic HTTPS
-  (`HTTPS_PORT`, with an ephemeral Aspire-generated dev CA + certificate written under
-  `artifacts-temp/examples-tls/`).
-- `all-transports-tls-h2-client` — Verifies 5 transport/protocol configurations sequentially.
+- `all-transports-tls-h2-server` — Serves the Multi-Transport & TLS/HTTP2 Tester at `/` and `GET /api/info`, listening on both dynamic HTTP (`PORT`) and dynamic HTTPS (`HTTPS_PORT`, with an ephemeral Aspire-generated dev CA + certificate written under `artifacts-temp/examples-tls/`).
+- `all-transports-tls-h2-client` — Verifies all 5 transport/protocol configurations and then stays continuously `Running` as a live TLS+HTTP/2 Stateful Reconnect monitor broadcasting periodic latency probes.
+
+### Interactive Web UI (`GET /`)
+
+Click the `all-transports-tls-h2-server` HTTP endpoint in the Aspire Dashboard to open the **Interactive Multi-Transport & TLS/HTTP2 Tester**:
+
+- **Live Transport Switcher:** Switch between **WebSockets**, **Server-Sent Events (SSE)**, and **Long Polling**, toggle **JSON vs MessagePack** and **Stateful Reconnect**, and verify negotiated transport/format via `InspectConnection`.
+- **Echo, Latency, Counter & Broadcast:** Measure round-trip latency, increment per-connection state (`IncrementCounter`), and broadcast messages across transports alongside the live Rust TLS/HTTP2 monitor.
+- **TLS & HTTP/2 Endpoint Card:** View the active HTTP/1.1 and `https://` ALPN `h2` endpoints, ephemeral CA path, and live `HttpConnectionManager` metrics from `GET /api/info`.
 
 ### Feature breakdown
 

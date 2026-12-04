@@ -1,6 +1,11 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
-use axum::{routing::get, Json, Router};
+use axum::{
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
 use dxn_signalr_protocol::{
     BoxFuture, HubProtocolKind, MessageType, OutboundMessage, SerializedFrame,
     StatefulMessageBuffer, TransferFormat, TransportKind, Transports,
@@ -8,10 +13,10 @@ use dxn_signalr_protocol::{
 use dxn_signalr_server::{
     hub, Clock, ConnectionHandler, ConnectionMachine, ConnectionSnapshot, DefaultHubActivator,
     DefaultHubDispatcher, DefaultHubLifetimeManager, DefaultHubProtocolResolver,
-    DefaultUserIdProvider, FrameSink, Hub, HubCallerContext, HubConnectionContext, HubDispatcher,
-    HubLifetimeManager, HubOptions, HubProtocolResolver, InherentKeepAliveFeature, RawFrame,
-    ServerAction, ServerError, ServiceProvider, StatefulReconnectFeature, SystemClock,
-    TransportConnectionContext, UserIdProvider,
+    DefaultUserIdProvider, EncodedArg, FrameSink, Hub, HubCallerClients, HubCallerContext,
+    HubConnectionContext, HubDispatcher, HubLifetimeManager, HubOptions, HubProtocolResolver,
+    InherentKeepAliveFeature, RawFrame, ServerAction, ServerError, ServiceProvider,
+    StatefulReconnectFeature, SystemClock, TransportConnectionContext, UserIdProvider,
 };
 use dxn_signalr_server_tokio::{
     axum::tls::build_tls_acceptor, ConnectionOptions, HttpConnectionDispatcher,
@@ -105,6 +110,22 @@ impl TransportHub {
             + 1;
         ctx.set_item("counter", serde_json::json!(next));
         next
+    }
+
+    #[hub_method("BroadcastMessage")]
+    pub async fn broadcast_message(
+        &self,
+        clients: Arc<dyn HubCallerClients>,
+        sender: String,
+        text: String,
+    ) -> Result<(), ServerError> {
+        clients
+            .all()
+            .send_core(
+                "Broadcast",
+                &[EncodedArg::from(sender), EncodedArg::from(text)],
+            )
+            .await
     }
 }
 
@@ -310,12 +331,27 @@ impl ConnectionHandler for FullTransportHubHandler {
             );
             let mut lifetime_connected = false;
             let mut hub_connected = false;
+            let mut keep_alive_tick = tokio::time::interval(Duration::from_secs(5));
+            keep_alive_tick.tick().await;
 
             while !connection.connection_aborted.is_cancelled()
                 && !hub_conn.connection_aborted().is_cancelled()
             {
-                let Some(frame) = connection.inbound.next().await else {
-                    break;
+                let frame = tokio::select! {
+                    maybe_frame = connection.inbound.next() => {
+                        let Some(f) = maybe_frame else { break; };
+                        f
+                    }
+                    _ = keep_alive_tick.tick() => {
+                        if let Ok(tick_actions) = machine.step_tick(clock.now_epoch_ms()) {
+                            for action in tick_actions {
+                                if let ServerAction::SendFrame(frame) = action {
+                                    let _ = hub_conn.sink().send_frame(frame).await;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                 };
                 let was_handshaked = machine.snapshot().handshake_completed;
                 let actions = machine.step_frame(frame, clock.now_epoch_ms())?;
@@ -428,6 +464,42 @@ fn load_tls_materials(
     Ok((certs, key))
 }
 
+#[derive(Clone)]
+struct WebAssets {
+    web_root: PathBuf,
+    vendor_dir: PathBuf,
+}
+
+impl WebAssets {
+    fn from_env() -> Self {
+        let web_root = std::env::var("WEB_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("web"));
+        let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
+        Self {
+            web_root,
+            vendor_dir,
+        }
+    }
+
+    async fn serve_file(path: PathBuf, content_type: &'static str) -> Response {
+        match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
+            Ok(Ok(bytes)) => (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            _ => (StatusCode::NOT_FOUND, "asset not found").into_response(),
+        }
+    }
+}
+
 fn env_port(names: &[&str]) -> Option<u16> {
     for name in names {
         if let Ok(raw) = std::env::var(name) {
@@ -533,18 +605,97 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    // Bind listeners first so `/api/info` reports exact bound HTTP and HTTPS ports.
+    let http_port = env_port(&["PORT", "ASPNETCORE_HTTP_PORTS"]).unwrap_or(0);
+    let http_listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], http_port))).await?;
+    let bound_http = http_listener.local_addr()?;
+
+    let mut tls_ready: Option<(TcpListener, TlsAcceptor, SocketAddr)> = None;
+    if let (Some(https_port), Ok(cert_path), Ok(key_path)) = (
+        env_port(&["HTTPS_PORT"]),
+        std::env::var("TLS_CERT_PATH"),
+        std::env::var("TLS_KEY_PATH"),
+    ) {
+        let (certs, key) = load_tls_materials(&cert_path, &key_path)?;
+        let acceptor = build_tls_acceptor(certs, key, true)?;
+        let https_listener =
+            TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], https_port))).await?;
+        let bound_https = https_listener.local_addr()?;
+        tls_ready = Some((https_listener, acceptor, bound_https));
+    }
+
+    let bound_https_port = tls_ready.as_ref().map(|(_, _, addr)| addr.port());
+    let ca_path = std::env::var("TLS_CA_PATH").ok();
+    let info_manager = manager.clone();
+
+    let assets = WebAssets::from_env();
+    let idx_path = assets.web_root.join("index.html");
+    let app_js_path = assets.web_root.join("app.js");
+    let css_path = assets.web_root.join("style.css");
+    let signalr_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr/dist/browser/signalr.min.js");
+    let msgpack_js_path = assets
+        .vendor_dir
+        .join("@microsoft/signalr-protocol-msgpack/dist/browser/signalr-protocol-msgpack.min.js");
+
     let app = Router::new()
         .route(
             "/",
-            get(|| async {
-                Json(serde_json::json!({
-                    "example": "06-all-transports-tls-h2",
-                    "status": "ready",
-                    "hub": "/hubs/transport",
-                    "health": "/health",
-                    "transports": ["WebSockets", "ServerSentEvents", "LongPolling"],
-                    "statefulReconnect": true
-                }))
+            get(move || WebAssets::serve_file(idx_path.clone(), "text/html; charset=utf-8")),
+        )
+        .route(
+            "/app.js",
+            get(move || {
+                WebAssets::serve_file(app_js_path.clone(), "application/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/style.css",
+            get(move || WebAssets::serve_file(css_path.clone(), "text/css; charset=utf-8")),
+        )
+        .route(
+            "/vendor/signalr.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    signalr_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/vendor/signalr-protocol-msgpack.min.js",
+            get(move || {
+                WebAssets::serve_file(
+                    msgpack_js_path.clone(),
+                    "application/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/api/info",
+            get(move || {
+                let mgr = info_manager.clone();
+                let ca = ca_path.clone();
+                async move {
+                    let m = mgr.metrics();
+                    Json(serde_json::json!({
+                        "example": "06-all-transports-tls-h2",
+                        "httpUrl": format!("http://127.0.0.1:{}", bound_http.port()),
+                        "httpsUrl": bound_https_port.map(|p| format!("https://127.0.0.1:{p}")),
+                        "tlsEnabled": bound_https_port.is_some(),
+                        "alpn": ["h2", "http/1.1"],
+                        "http2ExtendedConnect": true,
+                        "caPath": ca,
+                        "transports": ["WebSockets", "ServerSentEvents", "LongPolling"],
+                        "statefulReconnect": true,
+                        "metrics": {
+                            "currentConnections": m.current_connections,
+                            "totalStarted": m.total_started,
+                            "totalStopped": m.total_stopped
+                        }
+                    }))
+                }
             }),
         )
         .route(
@@ -568,32 +719,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
 
     // Optional HTTPS + HTTP/2 (ALPN h2 + http/1.1) listener when TLS cert & key are provided.
-    let mut tls_task = None;
-    if let (Some(https_port), Ok(cert_path), Ok(key_path)) = (
-        env_port(&["HTTPS_PORT"]),
-        std::env::var("TLS_CERT_PATH"),
-        std::env::var("TLS_KEY_PATH"),
-    ) {
-        let (certs, key) = load_tls_materials(&cert_path, &key_path)?;
-        let acceptor = build_tls_acceptor(certs, key, true)?;
-        let https_listener =
-            TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], https_port))).await?;
-        let bound_https = https_listener.local_addr()?;
+    let tls_task = tls_ready.map(|(https_listener, acceptor, bound_https)| {
         log::info!(
             "all-transports-tls-h2-server HTTPS (ALPN h2 + http/1.1) listening on https://{bound_https}"
         );
-        tls_task = Some(tokio::spawn(serve_tls_listener(
+        tokio::spawn(serve_tls_listener(
             https_listener,
             acceptor,
             app.clone(),
             shutdown_rx.clone(),
-        )));
-    }
+        ))
+    });
 
     // Primary HTTP/1.1 listener (with WebSocket Upgrade, SSE, and Long Polling).
-    let http_port = env_port(&["PORT", "ASPNETCORE_HTTP_PORTS"]).unwrap_or(0);
-    let http_listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], http_port))).await?;
-    let bound_http = http_listener.local_addr()?;
     log::info!(
         "all-transports-tls-h2-server HTTP listening on http://{bound_http} (hub at /hubs/transport)"
     );

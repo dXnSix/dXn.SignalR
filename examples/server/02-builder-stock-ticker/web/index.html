@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Builder Stock Ticker · dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge">02 · HubBuilder + HubContext + ServerStream</span>
+        <h1>Live Market Stock Ticker</h1>
+      </div>
+      <div class="controls-inline">
+        <div class="segmented" role="group" aria-label="Hub Protocol">
+          <button id="protoJsonBtn" class="seg-btn active" type="button">JSON</button>
+          <button id="protoMsgpackBtn" class="seg-btn" type="button">MessagePack</button>
+        </div>
+        <span id="connStatus" class="pill pill-warn">Connecting…</span>
+      </div>
+    </header>
+
+    <section class="stats-strip">
+      <div class="stat-box">
+        <span class="stat-label">Active Protocol</span>
+        <strong id="statProtocol">JSON</strong>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Broadcast Ticks</span>
+        <strong id="statTicks">0</strong>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Streams (Started / Canceled)</span>
+        <strong id="statStreams">0 / 0</strong>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Frame Size (JSON vs MsgPack)</span>
+        <strong id="statFrames">—</strong>
+      </div>
+    </section>
+
+    <section class="ticker-grid" id="tickerGrid"></section>
+
+    <section class="lower-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>ServerStream Subscription (<code>StreamQuotes</code>)</h2>
+          <span id="streamBadge" class="pill pill-muted">Idle</span>
+        </div>
+        <p class="hint">
+          Opens a server-to-client <code>ServerStream</code> via <code>connection.stream("StreamQuotes")</code>.
+          Clicking <strong>Cancel Stream</strong> sends <code>CancelInvocation</code> and drops
+          <code>LiveQuoteStream</code> immediately on the server.
+        </p>
+        <div class="inline-row mt-sm">
+          <select id="streamSymbolSelect">
+            <option value="AAPL">AAPL</option>
+            <option value="MSFT">MSFT</option>
+            <option value="NVDA">NVDA</option>
+            <option value="BTC">BTC</option>
+            <option value="DXN">DXN</option>
+            <option value="RUST">RUST</option>
+          </select>
+          <button id="startStreamBtn" class="btn btn-primary" type="button">Start ServerStream</button>
+          <button id="cancelStreamBtn" class="btn btn-danger" type="button" disabled>Cancel Stream</button>
+        </div>
+        <div id="streamTape" class="tape mt-sm"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Manual Market Shock (<code>TriggerMarketShock</code>)</h2>
+        <p class="hint">
+          Invokes a macro-free <code>HubBuilder</code> method that shocks the asset price and
+          broadcasts a single <code>SerializedHubMessage</code> to all JSON &amp; MessagePack clients
+          (including the live Rust subscriber).
+        </p>
+        <div class="inline-row mt-sm">
+          <select id="shockSymbolSelect">
+            <option value="AAPL">AAPL</option>
+            <option value="MSFT">MSFT</option>
+            <option value="NVDA">NVDA</option>
+            <option value="BTC">BTC</option>
+          </select>
+          <input id="shockPctInput" type="number" step="0.5" value="5" min="-40" max="40" />
+          <span class="unit">%</span>
+        </div>
+        <div class="shock-actions mt-sm">
+          <button id="shockSurgeBtn" class="btn btn-success" type="button">+5% Surge</button>
+          <button id="shockDropBtn" class="btn btn-danger" type="button">-5% Flash Drop</button>
+          <button id="shockCustomBtn" class="btn btn-secondary" type="button">Apply Custom %</button>
+        </div>
+        <div id="eventLog" class="tape mt-sm"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Upload Streaming &amp; Client Results · dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge">03 · ClientStreamReceiver + SingleClientProxy::invoke_core</span>
+        <h1>Upload Stream &amp; Worker Approval Console</h1>
+      </div>
+      <div class="status-cluster">
+        <span id="connStatus" class="pill pill-warn">Connecting…</span>
+        <span class="meta">Worker: <code id="selfConnId">—</code></span>
+      </div>
+    </header>
+
+    <section id="approvalBanner" class="approval-banner hidden" role="alert">
+      <div>
+        <span class="banner-tag">INCOMING SERVER RPC · ConfirmBatch</span>
+        <h2 id="approvalTitle">Server requests approval for batch</h2>
+        <p id="approvalDetails" class="meta">Respond to complete <code>SingleClientProxy::invoke_core</code> on the server.</p>
+      </div>
+      <div class="banner-actions">
+        <button id="approveRpcBtn" class="btn btn-success" type="button">Approve Batch</button>
+        <button id="rejectRpcBtn" class="btn btn-danger" type="button">Reject Batch</button>
+      </div>
+    </section>
+
+    <section class="grid-two">
+      <article class="panel">
+        <h2>1. Telemetry Upload Stream (<code>IngestReadings</code>)</h2>
+        <p class="hint">
+          Streams <code>TelemetrySample</code> items from this browser using <code>signalR.Subject</code>
+          into the server's <code>ClientStreamReceiver</code>.
+        </p>
+        <div class="form-grid mt-sm">
+          <label class="field">
+            <span>Sensor ID</span>
+            <input id="sensorIdInput" type="text" value="browser-rack-01" />
+          </label>
+          <label class="field">
+            <span>Sample Count (<strong id="sampleCountVal">25</strong>)</span>
+            <input id="sampleCountInput" type="range" min="5" max="80" value="25" />
+          </label>
+          <label class="field">
+            <span>Cadence (<strong id="sampleDelayVal">40</strong> ms/item)</span>
+            <input id="sampleDelayInput" type="range" min="10" max="150" step="10" value="40" />
+          </label>
+        </div>
+        <div class="progress-wrap mt-sm">
+          <div class="progress-bar"><div id="telemetryBar" class="progress-fill"></div></div>
+          <span id="telemetryMetrics" class="meta">Idle · 0 / 0 samples</span>
+        </div>
+        <div class="inline-row mt-sm">
+          <button id="startTelemetryBtn" class="btn btn-primary" type="button">Stream Telemetry</button>
+        </div>
+        <pre id="telemetryResult" class="code-out mt-sm">Waiting for upload stream…</pre>
+      </article>
+
+      <article class="panel">
+        <h2>2. Chunked File Upload (<code>UploadChunks</code>)</h2>
+        <p class="hint">
+          Combines a positional <code>fileName</code> argument with a streamed sequence of text chunks
+          and returns an aggregated byte count &amp; checksum.
+        </p>
+        <div class="stack-sm mt-sm">
+          <label class="field">
+            <span>File Name</span>
+            <input id="fileNameInput" type="text" value="telemetry-export.log" />
+          </label>
+          <label class="field">
+            <span>Chunk Lines (each line streams as a chunk)</span>
+            <textarea id="chunkTextInput" rows="5">chunk-01:header version=2
+chunk-02:rack-a temp=23.4C ok
+chunk-03:rack-b temp=24.1C ok
+chunk-04:rack-c temp=22.9C ok
+chunk-05:footer crc=verified</textarea>
+          </label>
+        </div>
+        <div class="progress-wrap mt-sm">
+          <div class="progress-bar"><div id="chunkBar" class="progress-fill accent"></div></div>
+          <span id="chunkMetrics" class="meta">Idle · 0 chunks</span>
+        </div>
+        <div class="inline-row mt-sm">
+          <button id="startChunksBtn" class="btn btn-primary" type="button">Stream Chunks</button>
+        </div>
+        <pre id="chunkResult" class="code-out mt-sm">Waiting for chunk stream…</pre>
+      </article>
+    </section>
+
+    <section class="grid-two">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>3. Server-to-Client RPC Console (<code>invoke_core</code>)</h2>
+          <button id="refreshWorkersBtn" class="btn-link" type="button">Refresh Workers</button>
+        </div>
+        <p class="hint">
+          Trigger a live server-initiated <code>ConfirmBatch</code> or <code>HealthCheck</code> RPC
+          targeting either <strong>this browser</strong> (opens interactive Approve/Reject banner above)
+          or the always-running Rust worker <strong><code>edge-worker-01</code></strong>.
+        </p>
+        <div class="form-grid mt-sm">
+          <label class="field">
+            <span>Target Worker</span>
+            <select id="workerSelect"></select>
+          </label>
+          <label class="field">
+            <span>Batch ID</span>
+            <input id="batchIdInput" type="text" value="batch-live-001" />
+          </label>
+          <label class="field">
+            <span>Item Count</span>
+            <input id="batchCountInput" type="number" min="0" max="1000" value="42" />
+          </label>
+        </div>
+        <div class="inline-row mt-sm">
+          <button id="requestApprovalBtn" class="btn btn-accent" type="button">Request Approval (ConfirmBatch)</button>
+          <button id="probeHealthBtn" class="btn btn-secondary" type="button">Probe Health (HealthCheck)</button>
+        </div>
+        <pre id="rpcResult" class="code-out mt-sm">Click a button to trigger server-initiated RPC…</pre>
+      </article>
+
+      <article class="panel">
+        <h2>4. Live Hub Activity</h2>
+        <p class="hint">Shows uploads from both your browser and the always-running Rust companion worker.</p>
+        <div id="activityLog" class="log-box mt-sm"></div>
+      </article>
+    </section>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
