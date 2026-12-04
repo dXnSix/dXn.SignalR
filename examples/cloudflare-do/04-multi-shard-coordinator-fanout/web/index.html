@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 · Multi-Shard Coordinator &amp; Global Fan-Out — dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge badge-cf">CF DO · 04</span>
+        <div>
+          <h1>Multi-Shard Coordinator &amp; Global Fan-Out Console</h1>
+          <p class="subtitle"><code>StickyPoolShardRouter</code> · <code>SignalRCoordinatorDO</code> SQLite Directory · Cross-Shard <code>InvokeAsync</code> &amp; <code>CloudflareHubContext</code></p>
+        </div>
+      </div>
+      <div class="status-cluster">
+        <span id="connBadge" class="status-pill status-disconnected">
+          <span class="dot"></span>
+          <span id="connText">Disconnected</span>
+        </span>
+        <span id="shardPill" class="meta-pill mono">My Shard: —</span>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">My Assigned Shard</div>
+        <div id="kpiShard" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">My User ID (<code>uid:</code>)</div>
+        <div id="kpiUser" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">My Connection ID</div>
+        <div id="kpiCid" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Active Shards in Directory</div>
+        <div id="kpiShardCount" class="kpi-value">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Global Connections</div>
+        <div id="kpiConnCount" class="kpi-value">—</div>
+      </div>
+    </section>
+
+    <section class="card control-bar">
+      <div class="field">
+        <label for="userIdInput">Authenticated User ID (<code>user:&lt;id&gt;</code>)</label>
+        <input id="userIdInput" type="text" value="browser-ops" />
+      </div>
+      <div class="field">
+        <label for="shardSelect">Target Shard Selection</label>
+        <select id="shardSelect">
+          <option value="">Auto (StickyPool round-robin)</option>
+          <option value="pool-0">pool-0 (shard-0)</option>
+          <option value="pool-1">pool-1 (shard-1)</option>
+          <option value="pool-2">pool-2 (shard-2)</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button id="connectBtn" class="btn btn-primary">Connect to Shard</button>
+        <button id="disconnectBtn" class="btn btn-secondary" disabled>Disconnect</button>
+        <button id="refreshDirBtn" class="btn btn-accent">Refresh Shard Directory</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Live <code>SignalRCoordinatorDO</code> SQLite Shard Directory (<code>GET /api/directory</code>)</h2>
+        <span class="hint">Click <strong>Ask Peer</strong> on any connection hosted on another shard to test cross-shard <code>InvokeAsync</code></span>
+      </div>
+      <div id="shardGrid" class="shard-grid"></div>
+    </section>
+
+    <main class="main-grid">
+      <section class="side-stack">
+        <section class="card">
+          <div class="card-header">
+            <h2>Cross-Shard Fan-Out (<code>All</code> / <code>Group</code> / <code>User</code>)</h2>
+            <span class="hint">Parallel <code>/__dispatch</code> across peer DOs</span>
+          </div>
+          <form id="globalForm" class="input-row">
+            <input id="globalMsgInput" type="text" placeholder="BroadcastGlobal to all shards..." value="Hello across every Durable Object shard!" disabled />
+            <button id="globalSendBtn" type="submit" class="btn btn-primary" disabled>BroadcastGlobal</button>
+          </form>
+
+          <div class="input-row">
+            <input id="groupNameInput" type="text" value="ops" placeholder="Group name" style="max-width:140px;" disabled />
+            <button id="joinGroupBtn" class="btn btn-secondary" disabled>JoinGroup</button>
+            <input id="groupMsgInput" type="text" value="Green deploy across all shards" placeholder="Group message" disabled />
+            <button id="sendGroupBtn" class="btn btn-secondary" disabled>SendGroup</button>
+          </div>
+
+          <form id="userForm" class="input-row">
+            <input id="targetUserInput" type="text" value="carol" placeholder="Target userId (alice/bob/carol)" style="max-width:170px;" disabled />
+            <input id="userMsgInput" type="text" value="Direct ping via coordinator user index" placeholder="Direct message" disabled />
+            <button id="sendUserBtn" type="submit" class="btn btn-secondary" disabled>SendUserDirect</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>External <code>CloudflareHubContext</code> Broadcast (<code>POST /admin/announce</code>)</h2>
+            <span class="hint">HTTP Edge -> Coordinator -> All Shards</span>
+          </div>
+          <form id="announceForm" class="stack-form">
+            <div class="input-row">
+              <input id="announceTitleInput" type="text" value="Global Ops Alert" placeholder="Announcement title" style="max-width:210px;" />
+              <input id="announceBodyInput" type="text" value="Zero-downtime fan-out across all DO shards!" placeholder="Announcement body" />
+              <button id="announceBtn" type="submit" class="btn btn-accent">POST /admin/announce</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Cross-Shard <code>InvokeAsync</code> Client Result (<code>AskPeerClient</code>)</h2>
+            <span class="hint">Awaits typed result from a client on a peer shard</span>
+          </div>
+          <form id="invokeForm" class="stack-form">
+            <div class="input-row">
+              <input id="peerCidInput" type="text" placeholder="Target peer connectionId (click Ask Peer above)" disabled />
+              <input id="peerQuestionInput" type="text" value="Promote release v1.2.0?" placeholder="Question for peer client" disabled />
+              <button id="askPeerBtn" type="submit" class="btn btn-primary" disabled>InvokeAsync</button>
+            </div>
+          </form>
+          <div id="invokeResult" class="code-box muted">Pick any Rust peer (alice/bob/carol) from the Shard Directory above and invoke ApproveQuestion across shards!</div>
+        </section>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Live Multi-Shard Event Feed</h2>
+          <button id="clearFeedBtn" class="btn-link">Clear</button>
+        </div>
+        <div id="eventFeed" class="feed"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

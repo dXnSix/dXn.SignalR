@@ -1,4 +1,4 @@
-//! Live `dxn-signalr-client` demo for Example 03 (Hibernating Presence & Multiplexed Alarms).
+//! Live `dxn-signalr-client` companion for Example 03 (Hibernating Presence & Multiplexed Alarms).
 //!
 //! Exercises:
 //! - Frequent JSON keep-alive pings (`with_keep_alive_interval(1s)`) answered by Cloudflare's
@@ -6,6 +6,7 @@
 //! - Scheduling a multiplexed DO alarm (`signalr_timers`) that wakes the DO to sweep idle
 //!   presence entries and broadcast `PresenceSweepCompleted`.
 //! - Inspecting cold-start orphan SQLite reconciliation state.
+//! - Staying connected live with the browser UI until Ctrl+C (pass `--once` to exit after checks).
 
 use std::{env, time::Duration};
 
@@ -49,6 +50,7 @@ fn parse_endpoint() -> (String, Option<i32>, bool) {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = env::args().any(|arg| arg == "--once");
     let (host, port, secure) = parse_endpoint();
     println!("[03-hibernating-presence-alarms] Connecting to {host} (port={port:?})");
 
@@ -135,6 +137,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .any(|m| m.display_name == "alice" && m.status == "idle"),
         "expected alice to transition to idle after alarm sweep"
     );
+
+    if !run_once {
+        // Re-check-in as online so users opening the UI see alice live, then let edge pings flow.
+        let _ = client
+            .send_with_args("CheckIn".to_string(), |a| {
+                a.argument("alice").argument("online");
+            })
+            .await;
+        println!(
+            "[03-hibernating-presence-alarms] Verification passed — staying connected with 1s zero-wake edge pings (Ctrl+C to stop)."
+        );
+        let mut checkin_tick = tokio::time::interval(Duration::from_secs(45));
+        checkin_tick.tick().await;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[03-hibernating-presence-alarms] Shutting down live companion...");
+                    break;
+                }
+                _ = checkin_tick.tick() => {
+                    let _ = client
+                        .send_with_args("CheckIn".to_string(), |a| {
+                            a.argument("alice").argument("online");
+                        })
+                        .await;
+                }
+                Some((n, st, c)) = update_rx.recv() => {
+                    println!("[Live PresenceUpdated] {n} ({c}) -> {st}");
+                }
+                Some((idle, tot)) = sweep_rx.recv() => {
+                    println!("[Live Alarm Fired] PresenceSweepCompleted -> marked_idle={idle}, roster_total={tot}");
+                }
+            }
+        }
+    }
 
     on_update.unregister();
     on_sweep.unregister();

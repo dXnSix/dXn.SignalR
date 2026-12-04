@@ -1,10 +1,11 @@
 //! Example 04: Global Multi-Shard SignalR with `StickyPoolShardRouter` & `SignalRCoordinatorDO`.
 //!
 //! Demonstrates:
-//! - `StickyPoolShardRouter` distributing clients across a 3-shard DO pool (`pool-0`..`pool-2`)
-//!   with HMAC-signed `connectionToken` stickiness.
+//! - `StickyPoolShardRouter` (plus optional `?shard=pool-0|pool-1|pool-2` override for interactive
+//!   shard selection) distributing clients across a 3-shard DO pool with HMAC-signed
+//!   `connectionToken` stickiness.
 //! - `SignalRCoordinatorDO` SQLite shard directory (`coord_shards`, `coord_connections`,
-//!   `coord_group_shards`, `coord_user_shards`).
+//!   `coord_group_shards`, `coord_user_shards`) exposed via `GET /api/directory`.
 //! - `MultiShardCloudflareLifetimeManager` fanning out `All`, `Group`, and `User` sends across
 //!   shards in parallel.
 //! - Cross-shard `InvokeAsync` client results (`ctx.clients.client(target_cid).invoke_core(...)`)
@@ -24,9 +25,9 @@ use dxn_signalr_cloudflare::{
     extract_bearer_or_query_token, is_internal_dispatch_path,
     platform::worker_impl::{WorkerDoState, WorkerShardClient, WorkerWebSocket},
     AuthOutcome, CloudflareHubContext, CloudflareHubOptions, ConnectionTokenSigner,
-    CoordinatorCommand, CorsConfig, DoWebSocket, EdgeAuthValidator, EdgeHttpRequest,
-    EdgeWorkerRouter, HubControlCommand, SignalRCoordinatorCore, SignalRHubDoCore,
-    StickyPoolShardRouter, UpgradeMetadata, HEADER_SHARD_ID,
+    CoordinatorCommand, CorsConfig, DoState, DoWebSocket, EdgeAuthValidator, EdgeHttpRequest,
+    EdgeWorkerRouter, HubControlCommand, ShardRouter, SignalRCoordinatorCore, SignalRHubDoCore,
+    SqlValue, StickyPoolShardRouter, UpgradeMetadata, HEADER_SHARD_ID,
 };
 use dxn_signalr_server::{
     DefaultHubActivator, DynamicHub, EncodedArg, HubBuilder, HubDescriptor, HubLifetimeManager,
@@ -37,12 +38,39 @@ use worker::*;
 
 const DEFAULT_SIGNING_SECRET: &str = "dxn-signalr-ex-04-local-dev-signing-secret-change-in-prod";
 const SHARD_POOL_SIZE: usize = 3;
+const COORDINATOR_NAME: &str = "default";
 
-static STICKY_ROUTER: OnceLock<Arc<StickyPoolShardRouter>> = OnceLock::new();
+struct SelectablePoolShardRouter {
+    inner: StickyPoolShardRouter,
+}
 
-fn sticky_pool_router() -> Arc<StickyPoolShardRouter> {
+impl SelectablePoolShardRouter {
+    fn new(prefix: &str, pool_size: usize) -> Self {
+        Self {
+            inner: StickyPoolShardRouter::new(prefix, pool_size),
+        }
+    }
+}
+
+impl ShardRouter for SelectablePoolShardRouter {
+    fn resolve_shard(&self, hub_path: &str, req: &EdgeHttpRequest) -> String {
+        if let Some(requested) = req.query.get("shard") {
+            match requested.as_str() {
+                "pool-0" | "shard-0" => return "pool-0".to_string(),
+                "pool-1" | "shard-1" => return "pool-1".to_string(),
+                "pool-2" | "shard-2" => return "pool-2".to_string(),
+                _ => {}
+            }
+        }
+        self.inner.resolve_shard(hub_path, req)
+    }
+}
+
+static STICKY_ROUTER: OnceLock<Arc<SelectablePoolShardRouter>> = OnceLock::new();
+
+fn sticky_pool_router() -> Arc<SelectablePoolShardRouter> {
     STICKY_ROUTER
-        .get_or_init(|| Arc::new(StickyPoolShardRouter::new("pool", SHARD_POOL_SIZE)))
+        .get_or_init(|| Arc::new(SelectablePoolShardRouter::new("pool", SHARD_POOL_SIZE)))
         .clone()
 }
 
@@ -80,6 +108,30 @@ struct ShardIdentity {
 struct AnnounceRequest {
     title: String,
     body: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DirectoryConnection {
+    connection_id: String,
+    shard_id: String,
+    user_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DirectoryGroupShard {
+    group_name: String,
+    shard_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DirectorySnapshot {
+    pool_shards: Vec<String>,
+    registered_shards: Vec<String>,
+    connections: Vec<DirectoryConnection>,
+    group_shards: Vec<DirectoryGroupShard>,
 }
 
 fn build_global_hub_descriptor() -> Arc<HubDescriptor> {
@@ -191,11 +243,12 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response
         return Response::error("Forbidden", 403);
     }
 
-    if req.method() == Method::Get && path == "/" {
+    if req.method() == Method::Get && (path == "/" || path == "/api/info") {
         return Response::from_json(&serde_json::json!({
             "example": "04-multi-shard-coordinator-fanout",
             "status": "ready",
             "hub": "/hubs/global",
+            "directory": "/api/directory",
             "announce": "/admin/announce",
             "health": "/health"
         }));
@@ -203,6 +256,13 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response
 
     if req.method() == Method::Get && path == "/health" {
         return Response::ok("ok");
+    }
+
+    if req.method() == Method::Get && path == "/api/directory" {
+        let ns = env.durable_object("SIGNALR_COORDINATOR")?;
+        let stub = ns.id_from_name(COORDINATOR_NAME)?.get_stub()?;
+        let forward = Request::new("https://signalr.internal/__directory", Method::Get)?;
+        return stub.fetch_with_request(forward).await;
     }
 
     // External `CloudflareHubContext` global fan-out via `SignalRCoordinatorDO`.
@@ -353,7 +413,74 @@ impl DurableObject for SignalRHubDO {
 
 #[durable_object]
 pub struct SignalRCoordinatorDO {
+    worker_state: Arc<WorkerDoState>,
     core: SignalRCoordinatorCore,
+}
+
+fn read_directory_snapshot(worker_state: &WorkerDoState) -> Result<DirectorySnapshot> {
+    let sql = worker_state.sql();
+    let shard_rows = sql
+        .exec(
+            "SELECT shard_id FROM coord_shards ORDER BY shard_id ASC",
+            &[],
+        )
+        .map_err(worker::Error::from)?;
+    let registered_shards = shard_rows
+        .into_iter()
+        .filter_map(|r| {
+            r.first()
+                .and_then(SqlValue::as_text)
+                .map(ToString::to_string)
+        })
+        .collect();
+
+    let conn_rows = sql
+        .exec(
+            "SELECT connection_id, shard_id, user_id FROM coord_connections ORDER BY shard_id ASC, connection_id ASC",
+            &[],
+        )
+        .map_err(worker::Error::from)?;
+    let connections = conn_rows
+        .into_iter()
+        .filter_map(|r| {
+            let cid = r.first().and_then(SqlValue::as_text)?.to_string();
+            let shard_id = r.get(1).and_then(SqlValue::as_text)?.to_string();
+            let user_id = r
+                .get(2)
+                .and_then(SqlValue::as_text)
+                .map(ToString::to_string);
+            Some(DirectoryConnection {
+                connection_id: cid,
+                shard_id,
+                user_id,
+            })
+        })
+        .collect();
+
+    let group_rows = sql
+        .exec(
+            "SELECT group_name, shard_id FROM coord_group_shards ORDER BY group_name ASC, shard_id ASC",
+            &[],
+        )
+        .map_err(worker::Error::from)?;
+    let group_shards = group_rows
+        .into_iter()
+        .filter_map(|r| {
+            let group_name = r.first().and_then(SqlValue::as_text)?.to_string();
+            let shard_id = r.get(1).and_then(SqlValue::as_text)?.to_string();
+            Some(DirectoryGroupShard {
+                group_name,
+                shard_id,
+            })
+        })
+        .collect();
+
+    Ok(DirectorySnapshot {
+        pool_shards: (0..SHARD_POOL_SIZE).map(|i| format!("pool-{i}")).collect(),
+        registered_shards,
+        connections,
+        group_shards,
+    })
 }
 
 impl DurableObject for SignalRCoordinatorDO {
@@ -364,12 +491,18 @@ impl DurableObject for SignalRCoordinatorDO {
             "SIGNALR_HUB",
             Some("SIGNALR_COORDINATOR".to_string()),
         ));
-        let core = SignalRCoordinatorCore::new(worker_state, Some(shard_client))
+        let core = SignalRCoordinatorCore::new(worker_state.clone(), Some(shard_client))
             .expect("initialize SignalRCoordinatorCore");
-        Self { core }
+        Self { worker_state, core }
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
+        let url = req.url()?;
+        if req.method() == Method::Get && url.path() == "/__directory" {
+            let snapshot = read_directory_snapshot(&self.worker_state)?;
+            return Response::from_json(&snapshot);
+        }
+
         let cmd: CoordinatorCommand = req.json().await?;
         let resp = self
             .core

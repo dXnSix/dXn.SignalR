@@ -1,8 +1,10 @@
-//! Live `dxn-signalr-client` demo for Example 02 (Room-Sharded Collaborative Workspace).
+//! Live `dxn-signalr-client` companion for Example 02 (Room-Sharded Collaborative Workspace).
 //!
 //! Connects Alice & Bob to `/hubs/rooms/design` and Carol to `/hubs/rooms/engineering`, proves
 //! strict room DO isolation, SQLite `signalr_groups` sub-channels, and transparent SQLite
-//! `signalr_connection_items` spill when per-connection `Items` exceed the attachment threshold.
+//! `signalr_connection_items` spill when per-connection `Items` exceed the attachment threshold,
+//! then stays connected live across both room Durable Objects until Ctrl+C (pass `--once` to exit
+//! after verification).
 
 use std::{env, time::Duration};
 
@@ -63,6 +65,7 @@ async fn connect_room(
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = env::args().any(|arg| arg == "--once");
     let (host, port, secure) = parse_endpoint();
     println!("[02-room-sharded-collab] Connecting rooms to {host} (port={port:?})");
 
@@ -181,6 +184,68 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "[SQLite spill] Transparently rehydrated {} B draft from SQLite.",
         large_payload.len()
     );
+
+    if !run_once {
+        println!(
+            "[02-room-sharded-collab] Verification passed — staying connected live in rooms 'design' & 'engineering' (Ctrl+C to stop)."
+        );
+        let mut tick = tokio::time::interval(Duration::from_secs(30));
+        tick.tick().await;
+        let mut seq: u64 = 0;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[02-room-sharded-collab] Shutting down live companion...");
+                    break;
+                }
+                _ = tick.tick() => {
+                    seq += 1;
+                    if seq % 2 == 1 {
+                        let _ = alice
+                            .send_with_args("PublishToChannel".to_string(), |a| {
+                                a.argument("whiteboard")
+                                    .argument("alice-rust")
+                                    .argument(format!("Design room pulse #{seq} (isolated in DO 'design')"));
+                            })
+                            .await;
+                    } else {
+                        let _ = carol
+                            .send_with_args("PublishToChannel".to_string(), |a| {
+                                a.argument("whiteboard")
+                                    .argument("carol-rust")
+                                    .argument(format!("Engineering room pulse #{seq} (isolated in DO 'engineering')"));
+                            })
+                            .await;
+                    }
+                }
+                Some((channel, author, update)) = bob_rx.recv() => {
+                    println!("[Room 'design' / Bob rx] #{channel} <{author}>: {update}");
+                    if author != "alice" && author != "alice-rust" && author != "bob-rust" {
+                        let _ = bob
+                            .send_with_args("PublishToChannel".to_string(), |a| {
+                                a.argument(&channel)
+                                    .argument("bob-rust")
+                                    .argument(format!("Ack in DO 'design' #{channel}: received '{update}'"));
+                            })
+                            .await;
+                    }
+                }
+                Some((channel, author, update)) = carol_rx.recv() => {
+                    println!("[Room 'engineering' / Carol rx] #{channel} <{author}>: {update}");
+                    if author != "carol" && author != "carol-rust" {
+                        let _ = carol
+                            .send_with_args("PublishToChannel".to_string(), |a| {
+                                a.argument(&channel)
+                                    .argument("carol-rust")
+                                    .argument(format!("Ack in DO 'engineering' #{channel}: received '{update}'"));
+                            })
+                            .await;
+                    }
+                }
+            }
+        }
+    }
 
     on_bob.unregister();
     on_carol.unregister();

@@ -1,11 +1,8 @@
-//! Live `dxn-signalr-client` demo for Example 05 (Edge HS256 JWT + Webhook `CloudflareHubContext`).
+//! Live `dxn-signalr-client` companion for Example 05 (Edge HS256 JWT + Webhook `CloudflareHubContext`).
 //!
-//! Verifies 4 security & integration invariants end-to-end:
-//! 1. Public `POST /__dispatch` is strictly blocked (`403 Forbidden`).
-//! 2. Unauthenticated `POST /hubs/orders/negotiate` is rejected at the Edge (`401`, 0 DO wake).
-//! 3. Authenticated HS256 JWT client succeeds while spoofed `X-SignalR-User-Id` header is stripped.
-//! 4. External `POST /webhooks/order-event` delivers real-time `OrderStatusChanged` (user push)
-//!    and `MerchantOrderAlert` (group push) via `CloudflareHubContext`.
+//! Verifies 4 security & integration invariants end-to-end, then stays connected live as
+//! `customer-42` subscribed to `merchant:acme` participating with the browser UI until Ctrl+C
+//! (pass `--once` to exit after verification).
 
 use std::{
     env,
@@ -81,6 +78,7 @@ async fn send_http_post(
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = env::args().any(|arg| arg == "--once");
     let (base_url, host, port, secure) = parse_endpoint();
     println!("[05-edge-jwt-and-hub-context-webhook] Testing against {base_url}");
 
@@ -101,7 +99,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(anon_status, 401);
 
     // 3. Mint a valid HS256 JWT for `customer-42` AND attempt to spoof `X-SignalR-User-Id: admin`.
-    let exp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64 + 300;
+    let exp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64 + 3600;
     let jwt = JwtHs256Validator::sign_jwt(
         DEFAULT_JWT_SECRET,
         &serde_json::json!({
@@ -190,6 +188,55 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "[Webhook -> Group push] MerchantOrderAlert: order={moid}, customer={mcid}, status={mst}"
     );
+
+    if !run_once {
+        println!(
+            "[05-edge-jwt-and-hub-context-webhook] Verification passed — staying connected live as customer-42 on merchant:acme (Ctrl+C to stop)."
+        );
+        let statuses = [
+            "processing",
+            "packed",
+            "shipped",
+            "out-for-delivery",
+            "delivered",
+        ];
+        let mut order_num: u64 = 9002;
+        let mut tick = tokio::time::interval(Duration::from_secs(45));
+        tick.tick().await;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[05-edge-jwt-and-hub-context-webhook] Shutting down live companion...");
+                    break;
+                }
+                _ = tick.tick() => {
+                    let st = statuses[(order_num as usize) % statuses.len()];
+                    let payload = serde_json::json!({
+                        "orderId": format!("ORD-{order_num}"),
+                        "customerId": "customer-42",
+                        "merchant": "acme",
+                        "status": st
+                    })
+                    .to_string();
+                    order_num += 1;
+                    let _ = send_http_post(
+                        &base_url,
+                        "/webhooks/order-event",
+                        &[("X-Webhook-Key", DEFAULT_WEBHOOK_KEY)],
+                        &payload,
+                    )
+                    .await;
+                }
+                Some((oid, st)) = order_rx.recv() => {
+                    println!("[Live User Push -> customer-42] OrderStatusChanged: order={oid}, status={st}");
+                }
+                Some((moid, mcid, mst)) = merchant_rx.recv() => {
+                    println!("[Live Group Push -> merchant:acme] MerchantOrderAlert: order={moid}, customer={mcid}, status={mst}");
+                }
+            }
+        }
+    }
 
     on_order.unregister();
     on_merchant.unregister();

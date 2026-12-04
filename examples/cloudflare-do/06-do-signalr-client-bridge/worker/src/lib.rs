@@ -462,18 +462,37 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response
         return Response::error("Forbidden", 403);
     }
 
-    if req.method() == Method::Get && path == "/" {
+    if req.method() == Method::Get && (path == "/" || path == "/api/info") {
         return Response::from_json(&serde_json::json!({
             "example": "06-do-signalr-client-bridge",
             "status": "ready",
             "hub": "/hubs/edge",
             "bridgeConnect": "/bridge/connect",
+            "upstreamPublish": "/api/upstream/publish",
             "health": "/health"
         }));
     }
 
     if req.method() == Method::Get && path == "/health" {
         return Response::ok("ok");
+    }
+
+    // Proxy custom quote publishes from the interactive UI to the upstream Tokio SignalR server.
+    if req.method() == Method::Post && path == "/api/upstream/publish" {
+        let upstream = env
+            .var("UPSTREAM_SIGNALR_URL")
+            .map(|v| v.to_string())
+            .map_err(|_| worker::Error::RustError("UPSTREAM_SIGNALR_URL not configured".into()))?;
+        let body_text = req.text().await?;
+        let target = format!("{}/api/publish", upstream.trim_end_matches('/'));
+        let headers = Headers::new();
+        headers.set("content-type", "application/json")?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(headers)
+            .with_body(Some(body_text.into()));
+        let forward = Request::new_with_init(&target, &init)?;
+        return Fetch::Request(forward).send().await;
     }
 
     // Optional HTTP endpoint to trigger or retarget the DO's outbound SignalR client bridge.

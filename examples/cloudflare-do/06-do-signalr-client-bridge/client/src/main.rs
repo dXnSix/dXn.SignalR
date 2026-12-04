@@ -1,4 +1,4 @@
-//! Live `dxn-signalr-client` demo for Example 06 (SignalR Client Inside a Cloudflare DO Bridge).
+//! Live `dxn-signalr-client` companion for Example 06 (SignalR Client Inside a Cloudflare DO Bridge).
 //!
 //! Orchestrates the full end-to-end flow:
 //! 1. Connects a downstream edge client to the Cloudflare DO hub (`/hubs/edge`).
@@ -6,7 +6,9 @@
 //!    SignalR server (`UPSTREAM_SIGNALR_URL/hubs/market`) and subscribe to ticker `"DXN"`.
 //! 3. Verifies the upstream initial snapshot (`seq=0`) arrives downstream through the DO bridge.
 //! 4. Connects an upstream publisher client to the Tokio server, publishes live quotes (`seq=1`,
-//!    `seq=2`), and verifies both arrive at the downstream client AND are cached in DO SQLite.
+//!    `seq=2`), verifies both arrive at the downstream client AND are cached in DO SQLite.
+//! 5. Stays connected live publishing periodic upstream market ticks & logging relayed quotes
+//!    until Ctrl+C (pass `--once` to exit after verification).
 
 use std::{env, time::Duration};
 
@@ -49,6 +51,7 @@ fn parse_url_env(name: &str) -> (String, String, Option<i32>, bool) {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = env::args().any(|arg| arg == "--once");
     let (edge_raw, edge_host, edge_port, edge_secure) = parse_url_env("SIGNALR_URL");
     let (upstream_raw, upstream_host, upstream_port, upstream_secure) =
         parse_url_env("UPSTREAM_SIGNALR_URL");
@@ -145,6 +148,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "[DO Bridge Final] status='{}', cached_events={}",
         final_status.status, final_status.cached_event_count
     );
+
+    if !run_once {
+        println!(
+            "[06-do-signalr-client-bridge] Verification passed — streaming live upstream market ticks every 20s (Ctrl+C to stop)."
+        );
+        let mut tick = tokio::time::interval(Duration::from_secs(20));
+        tick.tick().await;
+        let mut next_seq: i64 = 3;
+        let mut price: f64 = 143.25;
+        let deltas = [0.45, -0.20, 0.80, -0.35, 0.60, -0.15];
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[06-do-signalr-client-bridge] Shutting down live bridge companion...");
+                    break;
+                }
+                _ = tick.tick() => {
+                    let delta = deltas[(next_seq as usize) % deltas.len()];
+                    price = ((price + delta) * 100.0).round() / 100.0;
+                    let seq = next_seq;
+                    next_seq += 1;
+                    if let Err(err) = upstream_publisher
+                        .send_with_args("PublishQuote".to_string(), |a| {
+                            a.argument("DXN").argument(price).argument(seq);
+                        })
+                        .await
+                    {
+                        eprintln!("[06-do-signalr-client-bridge] Upstream publish error: {err}");
+                    }
+                }
+                Some((sym, pr, got_seq)) = quote_rx.recv() => {
+                    println!("[Live Bridged EdgeQuote] {sym} @ {pr:.2} (seq={got_seq})");
+                }
+            }
+        }
+    }
 
     on_quote.unregister();
     upstream_publisher.disconnect();

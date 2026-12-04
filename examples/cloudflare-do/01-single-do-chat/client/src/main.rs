@@ -1,8 +1,9 @@
-//! Live `dxn-signalr-client` demo for Example 01 (Single-Shard Cloudflare DO Chat).
+//! Live `dxn-signalr-client` companion for Example 01 (Single-Shard Cloudflare DO Chat).
 //!
 //! Connects two clients to the same `SignalRHubDO` shard — one over JSON and one over
 //! MessagePack — verifies `OnConnected` notices, RPC (`WhoAmI`, `Echo`), and cross-protocol
-//! broadcast fan-out (`SendMessage` -> `ReceiveMessage`).
+//! broadcast fan-out (`SendMessage` -> `ReceiveMessage`), then stays connected participating
+//! live with the browser UI until Ctrl+C (pass `--once` to exit after the initial verification).
 
 use std::{env, time::Duration};
 
@@ -16,6 +17,8 @@ use url::Url;
 struct ConnectionInfo {
     connection_id: String,
     shard: String,
+    #[serde(default)]
+    tags: Vec<String>,
 }
 
 fn parse_endpoint() -> (String, Option<i32>, bool) {
@@ -33,6 +36,7 @@ fn parse_endpoint() -> (String, Option<i32>, bool) {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = env::args().any(|arg| arg == "--once");
     let (host, port, secure) = parse_endpoint();
     println!("[01-single-do-chat] Connecting to {host} (port={port:?}, secure={secure})");
 
@@ -94,12 +98,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let json_info: ConnectionInfo = json_client.invoke("WhoAmI".to_string()).await?;
     let mp_info: ConnectionInfo = mp_client.invoke("WhoAmI".to_string()).await?;
     println!(
-        "[JSON client] WhoAmI -> cid={}, shard={}",
-        json_info.connection_id, json_info.shard
+        "[JSON client] WhoAmI -> cid={}, shard={}, tags={:?}",
+        json_info.connection_id, json_info.shard, json_info.tags
     );
     println!(
-        "[MsgPack client] WhoAmI -> cid={}, shard={}",
-        mp_info.connection_id, mp_info.shard
+        "[MsgPack client] WhoAmI -> cid={}, shard={}, tags={:?}",
+        mp_info.connection_id, mp_info.shard, mp_info.tags
     );
 
     let echoed: String = mp_client
@@ -139,6 +143,62 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?
         .ok_or("JSON client did not receive MessagePack broadcast")?;
     println!("[JSON client] Received MessagePack broadcast: {u3}: {t3}");
+
+    if !run_once {
+        println!(
+            "[01-single-do-chat] Verification passed — staying connected live with browser UI (Ctrl+C to stop)."
+        );
+        let mut heartbeat = tokio::time::interval(Duration::from_secs(25));
+        heartbeat.tick().await;
+        let mut tick_count: u64 = 0;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[01-single-do-chat] Shutting down live companion...");
+                    break;
+                }
+                _ = heartbeat.tick() => {
+                    tick_count += 1;
+                    let (sender, msg) = if tick_count % 2 == 1 {
+                        ("alice-json", format!("Live JSON heartbeat #{tick_count} from Rust client"))
+                    } else {
+                        ("bob-msgpack", format!("Live MessagePack heartbeat #{tick_count} from Rust client"))
+                    };
+                    let send_res = if tick_count % 2 == 1 {
+                        json_client
+                            .send_with_args("SendMessage".to_string(), |a| {
+                                a.argument(sender).argument(&msg);
+                            })
+                            .await
+                    } else {
+                        mp_client
+                            .send_with_args("SendMessage".to_string(), |a| {
+                                a.argument(sender).argument(&msg);
+                            })
+                            .await
+                    };
+                    if let Err(err) = send_res {
+                        eprintln!("[01-single-do-chat] Heartbeat send error: {err}");
+                    }
+                }
+                Some((user, text, cid)) = json_msg_rx.recv() => {
+                    println!("[Live JSON rx] {user} ({cid}): {text}");
+                    if user != "alice-json" && user != "bob-msgpack" {
+                        let reply = format!("Echoing '{text}' back from Rust MessagePack client (cid={})", mp_info.connection_id);
+                        let _ = mp_client
+                            .send_with_args("SendMessage".to_string(), |a| {
+                                a.argument("bob-msgpack").argument(&reply);
+                            })
+                            .await;
+                    }
+                }
+                Some((user, text, cid)) = mp_msg_rx.recv() => {
+                    println!("[Live MsgPack rx] {user} ({cid}): {text}");
+                }
+            }
+        }
+    }
 
     on_notice.unregister();
     on_json_msg.unregister();

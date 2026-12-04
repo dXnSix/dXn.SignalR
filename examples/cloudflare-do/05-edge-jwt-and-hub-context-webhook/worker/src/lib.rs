@@ -106,7 +106,7 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response
         return Response::error("Forbidden: internal dispatch endpoint", 403);
     }
 
-    if req.method() == Method::Get && path == "/" {
+    if req.method() == Method::Get && (path == "/" || path == "/api/info") {
         return Response::from_json(&serde_json::json!({
             "example": "05-edge-jwt-and-hub-context-webhook",
             "status": "ready",

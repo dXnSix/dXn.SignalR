@@ -1,12 +1,9 @@
-//! Live `dxn-signalr-client` demo for Example 04 (Multi-Shard Coordinator & Global Fan-Out).
+//! Live `dxn-signalr-client` companion for Example 04 (Multi-Shard Coordinator & Global Fan-Out).
 //!
 //! Connects 3 authenticated users (`alice`, `bob`, `carol`) across a 3-shard `StickyPoolShardRouter`
-//! pool (`pool-0`, `pool-1`, `pool-2`), then exercises:
-//! 1. Cross-shard `All` broadcast via `SignalRCoordinatorDO`.
-//! 2. Cross-shard `Group` fan-out (`alerts` group spanning multiple shards).
-//! 3. Cross-shard `User` direct messaging (`uid:` tags + coordinator user index).
-//! 4. Cross-shard `InvokeAsync` client result (Alice's shard invokes Bob's client on a peer shard).
-//! 5. External `CloudflareHubContext::global_from_env` broadcast via `POST /admin/announce`.
+//! pool (`pool-0`, `pool-1`, `pool-2`), exercises all 5 multi-shard capabilities, and then stays
+//! connected live across all 3 shards responding to cross-shard `InvokeAsync` (`ApproveQuestion`)
+//! and logging live broadcasts from the browser UI until Ctrl+C (pass `--once` to exit after checks).
 
 use std::{collections::HashSet, env, time::Duration};
 
@@ -82,6 +79,7 @@ async fn post_json(base: &Url, path: &str, body: &str) -> Result<u16, Box<dyn st
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = env::args().any(|arg| arg == "--once");
     let (base_url, host, port, secure) = parse_endpoint();
     println!("[04-multi-shard-coordinator-fanout] Connecting 3 clients to {base_url}");
 
@@ -141,11 +139,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     );
 
-    // Bob handles cross-shard server-to-client `InvokeAsync` (`ApproveQuestion`).
+    // All three Rust peers handle cross-shard `InvokeAsync` (`ApproveQuestion`) so users in the UI
+    // can invoke any peer on any shard!
+    let alice_shard = alice_id.shard_id.clone();
+    let on_alice_approve = alice.register("ApproveQuestion".to_string(), move |mut ctx| {
+        let prompt: String = ctx.argument(0).unwrap_or_default();
+        let shard = alice_shard.clone();
+        InvocationContext::spawn(async move {
+            let _ = ctx
+                .complete(format!("approved-by-alice (shard={shard}): {prompt}"))
+                .await;
+        });
+    });
+
     let on_bob_approve = bob.register("ApproveQuestion".to_string(), |mut ctx| {
         let prompt: String = ctx.argument(0).unwrap_or_default();
         InvocationContext::spawn(async move {
             let _ = ctx.complete(format!("approved-by-bob: {prompt}")).await;
+        });
+    });
+
+    let carol_shard = carol_id.shard_id.clone();
+    let on_carol_approve = carol.register("ApproveQuestion".to_string(), move |mut ctx| {
+        let prompt: String = ctx.argument(0).unwrap_or_default();
+        let shard = carol_shard.clone();
+        InvocationContext::spawn(async move {
+            let _ = ctx
+                .complete(format!("approved-by-carol (shard={shard}): {prompt}"))
+                .await;
         });
     });
 
@@ -211,11 +232,52 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("Bob missed external CloudflareHubContext announcement")?;
     println!("[External CloudflareHubContext] Bob received '{title}': {announce_body}");
 
+    if !run_once {
+        println!(
+            "[04-multi-shard-coordinator-fanout] Verification passed — keeping alice ({}), bob ({}), carol ({}) live across shards (Ctrl+C to stop).",
+            alice_id.shard_id, bob_id.shard_id, carol_id.shard_id
+        );
+        let mut pulse = tokio::time::interval(Duration::from_secs(40));
+        pulse.tick().await;
+        let mut seq: u64 = 0;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[04-multi-shard-coordinator-fanout] Shutting down live companions...");
+                    break;
+                }
+                _ = pulse.tick() => {
+                    seq += 1;
+                    let _ = alice
+                        .send_with_args("BroadcastGlobal".to_string(), |a| {
+                            a.argument(format!("Global shard pulse #{seq} from alice on {}", alice_id.shard_id));
+                        })
+                        .await;
+                }
+                Some((s, m)) = carol_global_rx.recv() => {
+                    println!("[Live GlobalBroadcast -> carol] <{s}>: {m}");
+                }
+                Some((g, m)) = bob_group_rx.recv() => {
+                    println!("[Live GroupBroadcast -> bob] #{g}: {m}");
+                }
+                Some(m) = carol_user_rx.recv() => {
+                    println!("[Live UserDirect -> carol]: {m}");
+                }
+                Some((t, b)) = bob_announce_rx.recv() => {
+                    println!("[Live SystemAnnouncement -> bob] {t}: {b}");
+                }
+            }
+        }
+    }
+
     on_carol_global.unregister();
     on_bob_group.unregister();
     on_carol_user.unregister();
     on_bob_announce.unregister();
+    on_alice_approve.unregister();
     on_bob_approve.unregister();
+    on_carol_approve.unregister();
     alice.disconnect();
     bob.disconnect();
     carol.disconnect();

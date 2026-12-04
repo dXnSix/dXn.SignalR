@@ -116,6 +116,30 @@ impl PresenceService {
         Ok(members)
     }
 
+    fn list_pending_timers(&self) -> Vec<PendingTimer> {
+        let Ok(rows) = self.store.sql().exec(
+            "SELECT timer_id, kind, fire_at_ms FROM signalr_timers ORDER BY fire_at_ms ASC",
+            &[],
+        ) else {
+            return Vec::new();
+        };
+        let mut timers = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let (Some(timer_id), Some(kind), Some(fire_at_ms)) = (
+                row.first().and_then(SqlValue::as_text),
+                row.get(1).and_then(SqlValue::as_text),
+                row.get(2).and_then(SqlValue::as_i64),
+            ) {
+                timers.push(PendingTimer {
+                    timer_id: timer_id.to_string(),
+                    kind: kind.to_string(),
+                    fire_at_ms,
+                });
+            }
+        }
+        timers
+    }
+
     fn pending_timer_count(&self) -> usize {
         self.store
             .sql()
@@ -167,6 +191,14 @@ struct PresenceMember {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct PendingTimer {
+    timer_id: String,
+    kind: String,
+    fire_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct HibernationReport {
     live_websockets: usize,
     pending_multiplexed_timers: usize,
@@ -174,6 +206,7 @@ struct HibernationReport {
     cold_start_emptied_groups: usize,
     edge_json_ping_auto_response: String,
     roster: Vec<PresenceMember>,
+    timers: Vec<PendingTimer>,
 }
 
 #[derive(Default)]
@@ -271,6 +304,7 @@ fn build_presence_descriptor() -> Arc<HubDescriptor> {
                         cold_start_emptied_groups: svc.cold_start_emptied_groups,
                         edge_json_ping_auto_response: JSON_PING_PAYLOAD.to_string(),
                         roster,
+                        timers: svc.list_pending_timers(),
                     };
                     Ok(Some(EncodedArg::from_serialize(&report)?))
                 })
@@ -295,10 +329,11 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return Response::error("Forbidden", 403);
     }
 
-    if req.method() == Method::Get && path == "/" {
+    if req.method() == Method::Get && (path == "/" || path == "/api/info") {
         return Response::from_json(&serde_json::json!({
             "example": "03-hibernating-presence-alarms",
             "status": "ready",
+            "shard": PRESENCE_SHARD,
             "hub": "/hubs/presence",
             "health": "/health"
         }));

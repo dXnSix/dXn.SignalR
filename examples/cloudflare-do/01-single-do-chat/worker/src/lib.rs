@@ -17,8 +17,9 @@ use dxn_signalr_cloudflare::{
     edge::worker_bridge::handle_worker_request,
     is_internal_dispatch_path,
     platform::worker_impl::{WorkerDoState, WorkerWebSocket},
-    CloudflareHubOptions, ConnectionTokenSigner, CorsConfig, DoWebSocket, EdgeWorkerRouter,
-    HubControlCommand, SignalRHubDoCore, SingleShardRouter, UpgradeMetadata,
+    CloudflareHubOptions, ConnectionTokenSigner, CorsConfig, DoState, DoWebSocket,
+    EdgeWorkerRouter, HubControlCommand, SignalRHubDoCore, SingleShardRouter, UpgradeMetadata,
+    JSON_PING_PAYLOAD,
 };
 use dxn_signalr_protocol::BoxFuture;
 use dxn_signalr_server::{
@@ -36,6 +37,21 @@ const CHAT_SHARD_NAME: &str = "chat-lobby";
 struct ConnectionInfo {
     connection_id: String,
     shard: String,
+    tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DoStatus {
+    shard: String,
+    connection_id: String,
+    tags: Vec<String>,
+    live_websockets: usize,
+    edge_json_ping_auto_response: String,
+}
+
+struct DoStateHolder {
+    state: Arc<WorkerDoState>,
 }
 
 #[derive(Default)]
@@ -71,14 +87,39 @@ fn build_chat_descriptor() -> Arc<HubDescriptor> {
             .expect("register Echo")
             .method("WhoAmI", |ctx, _args, _| {
                 Box::pin(async move {
+                    let cid = ctx.context.connection_id().to_string();
+                    let tags = build_immutable_tags(&cid, ctx.context.user_identifier().as_deref())
+                        .unwrap_or_else(|_| vec![format!("cid:{cid}")]);
                     let info = ConnectionInfo {
-                        connection_id: ctx.context.connection_id().to_string(),
+                        connection_id: cid,
                         shard: CHAT_SHARD_NAME.to_string(),
+                        tags,
                     };
                     Ok(Some(EncodedArg::from_serialize(&info)?))
                 })
             })
             .expect("register WhoAmI")
+            .method("DoStatus", |ctx, _args, _| {
+                Box::pin(async move {
+                    let cid = ctx.context.connection_id().to_string();
+                    let tags = build_immutable_tags(&cid, ctx.context.user_identifier().as_deref())
+                        .unwrap_or_else(|_| vec![format!("cid:{cid}")]);
+                    let live_websockets = ctx
+                        .services
+                        .get::<DoStateHolder>()
+                        .map(|h| h.state.get_websockets().len())
+                        .unwrap_or(0);
+                    let status = DoStatus {
+                        shard: CHAT_SHARD_NAME.to_string(),
+                        connection_id: cid,
+                        tags,
+                        live_websockets,
+                        edge_json_ping_auto_response: JSON_PING_PAYLOAD.to_string(),
+                    };
+                    Ok(Some(EncodedArg::from_serialize(&status)?))
+                })
+            })
+            .expect("register DoStatus")
             .method("SendMessage", |ctx, args, _| {
                 Box::pin(async move {
                     let user: String = args[0].decode()?;
@@ -118,10 +159,11 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return Response::error("Forbidden", 403);
     }
 
-    if req.method() == Method::Get && path == "/" {
+    if req.method() == Method::Get && (path == "/" || path == "/api/info") {
         return Response::from_json(&serde_json::json!({
             "example": "01-single-do-chat",
             "status": "ready",
+            "shard": CHAT_SHARD_NAME,
             "hub": "/hubs/chat",
             "health": "/health"
         }));
@@ -153,11 +195,15 @@ pub struct SignalRHubDO {
 impl DurableObject for SignalRHubDO {
     fn new(state: State, _env: Env) -> Self {
         let worker_state = Arc::new(WorkerDoState::new(state));
+        let services = Arc::new(ServiceProvider::new());
+        services.register(DoStateHolder {
+            state: worker_state.clone(),
+        });
         let core = SignalRHubDoCore::new(
             worker_state.clone(),
             build_chat_descriptor(),
             Arc::new(DefaultHubActivator::<ChatHub>::default()),
-            Arc::new(ServiceProvider::new()),
+            services,
             CloudflareHubOptions::default(),
         )
         .expect("initialize SignalRHubDoCore");

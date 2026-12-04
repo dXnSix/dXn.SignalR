@@ -1,13 +1,15 @@
 // Aspire AppHost for Example 01: Single-Shard Cloudflare Durable Object Chat.
 // Auto-provisions worker-build 0.9.0 and tools-node dependencies if missing, compiles the
-// Rust Cloudflare Worker WASM bundle, launches `wrangler dev --local` on a dynamic port,
-// and runs the companion `dxn-signalr-client` live demo against it.
+// Rust Cloudflare Worker WASM bundle, stages web/ + local SignalR JS bundles into
+// artifacts-temp/wrangler-assets/, launches `wrangler dev --local --assets` on a dynamic port,
+// and runs the always-on companion `dxn-signalr-client` live driver against it.
 
 IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
 
 string exampleDir = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, ".."));
 string repoRoot = FindRepositoryRoot(exampleDir);
 string workerDir = Path.Combine(exampleDir, "worker");
+string webDir = Path.Combine(exampleDir, "web");
 string clientManifest = Path.Combine(exampleDir, "client", "Cargo.toml");
 
 const string WorkerBuildVersion = "0.9.0";
@@ -55,7 +57,10 @@ string workerPath = string.IsNullOrEmpty(existingPath)
   ? workerBuildBinDir
   : $"{workerBuildBinDir}{Path.PathSeparator}{existingPath}";
 
-string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wrangler-examples", "01-single-do-chat");
+string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wr", "01");
+string assetsStageDir = Path.Combine(repoRoot, "artifacts-temp", "wa", "01");
+Directory.CreateDirectory(assetsStageDir);
+
 IResourceBuilder<ExecutableResource> worker = builder
   .AddExecutable("cf-single-do-chat", "node", workerDir)
   .WithEnvironment("PATH", workerPath)
@@ -69,6 +74,12 @@ if(toolsNodeInstall is not null)
   worker.WaitForCompletion(toolsNodeInstall);
 }
 
+builder.Eventing.Subscribe<BeforeResourceStartedEvent>(worker.Resource, (_, _) =>
+{
+  StageWebAssets(webDir, toolsNodeDir, assetsStageDir);
+  return Task.CompletedTask;
+});
+
 EndpointReference workerHttp = worker.GetEndpoint("http");
 worker.WithArgs(context =>
 {
@@ -76,6 +87,8 @@ worker.WithArgs(context =>
   context.Args.Add("dev");
   context.Args.Add("--config");
   context.Args.Add(Path.Combine(workerDir, "wrangler.toml"));
+  context.Args.Add("--assets");
+  context.Args.Add(assetsStageDir);
   context.Args.Add("--local");
   context.Args.Add("--ip");
   context.Args.Add("127.0.0.1");
@@ -108,6 +121,24 @@ builder
   .WaitFor(worker);
 
 await builder.Build().RunAsync().ConfigureAwait(false);
+
+static void StageWebAssets(string sourceWebDir, string toolsNodeDir, string destinationDir)
+{
+  Directory.CreateDirectory(destinationDir);
+  foreach(string file in Directory.GetFiles(sourceWebDir))
+  {
+    File.Copy(file, Path.Combine(destinationDir, Path.GetFileName(file)), overwrite: true);
+  }
+
+  string vendorDir = Path.Combine(destinationDir, "vendor");
+  Directory.CreateDirectory(vendorDir);
+
+  string signalrJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr", "dist", "browser", "signalr.min.js");
+  string msgpackJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr-protocol-msgpack", "dist", "browser", "signalr-protocol-msgpack.min.js");
+
+  File.Copy(signalrJs, Path.Combine(vendorDir, "signalr.min.js"), overwrite: true);
+  File.Copy(msgpackJs, Path.Combine(vendorDir, "signalr-protocol-msgpack.min.js"), overwrite: true);
+}
 
 static string FindRepositoryRoot(string startDirectory)
 {
