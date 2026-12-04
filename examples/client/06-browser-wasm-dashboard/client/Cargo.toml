@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "ex-client-06-wasm"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+console_error_panic_hook = "0.1"
+dxn-signalr-client = { path = "../../../../crates/dxn-signalr-client", features = ["messagepack"] }
+serde = { version = "1.0.228", features = ["derive"] }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4.58"
+web-sys = { version = "0.3", features = ["Document", "Element", "HtmlElement", "Window"] }
