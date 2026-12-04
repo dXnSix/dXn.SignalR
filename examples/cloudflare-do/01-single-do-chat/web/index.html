@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 · Single-DO Chat &amp; Ping Console — dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge badge-cf">CF DO · 01</span>
+        <div>
+          <h1>Single-DO Chat &amp; Ping Console</h1>
+          <p class="subtitle">Minimal <code>SignalRHubDO</code> · WebSockets-only <code>/negotiate</code> · JSON + MessagePack</p>
+        </div>
+      </div>
+      <div class="status-cluster">
+        <span id="connBadge" class="status-pill status-disconnected">
+          <span class="dot"></span>
+          <span id="connText">Disconnected</span>
+        </span>
+        <span id="protoPill" class="meta-pill">Protocol: —</span>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Connection ID</div>
+        <div id="kpiCid" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">DO Shard</div>
+        <div id="kpiShard" class="kpi-value mono">chat-lobby</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Immutable Tags</div>
+        <div id="kpiTags" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Live WebSockets</div>
+        <div id="kpiSockets" class="kpi-value">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Last Edge Ping RTT</div>
+        <div id="kpiPing" class="kpi-value mono">—</div>
+      </div>
+    </section>
+
+    <section class="card control-bar">
+      <div class="field">
+        <label for="usernameInput">Display Name</label>
+        <input id="usernameInput" type="text" value="browser-user" placeholder="your handle" />
+      </div>
+      <div class="field">
+        <label for="protocolSelect">Hub Protocol</label>
+        <select id="protocolSelect">
+          <option value="json">JSON (Text · Zero-Wake Edge Ping)</option>
+          <option value="msgpack">MessagePack (Binary · Fast-Path Ping)</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button id="connectBtn" class="btn btn-primary">Connect</button>
+        <button id="disconnectBtn" class="btn btn-secondary" disabled>Disconnect</button>
+        <button id="refreshStatusBtn" class="btn btn-ghost" disabled>Inspect WhoAmI &amp; DO</button>
+        <button id="pingBtn" class="btn btn-accent">Send Edge Ping</button>
+      </div>
+    </section>
+
+    <main class="main-grid">
+      <section class="card panel-chat">
+        <div class="card-header">
+          <h2>Live Cross-Protocol Chat</h2>
+          <span class="hint">Interacts live with Rust <code>alice-json</code> &amp; <code>bob-msgpack</code></span>
+        </div>
+        <div id="chatFeed" class="feed"></div>
+        <form id="chatForm" class="input-row">
+          <input id="chatInput" type="text" placeholder="Type a message (try saying hello — Rust bob-msgpack replies!)" autocomplete="off" disabled />
+          <button id="sendChatBtn" type="submit" class="btn btn-primary" disabled>SendMessage</button>
+        </form>
+        <div class="chip-row">
+          <button type="button" class="chip" data-msg="Hello from the browser UI!">Quick: Say Hello</button>
+          <button type="button" class="chip" data-msg="Testing mixed JSON + MessagePack fan-out!">Quick: Test Fan-Out</button>
+          <button type="button" class="chip" data-msg="ping check from web console">Quick: Ping Rust Peer</button>
+        </div>
+      </section>
+
+      <aside class="side-stack">
+        <section class="card">
+          <div class="card-header">
+            <h2>RPC Echo &amp; Edge Ping</h2>
+            <span class="hint"><code>Echo(text)</code> · <code>{"type":6}\x1e</code></span>
+          </div>
+          <form id="echoForm" class="input-row">
+            <input id="echoInput" type="text" value="hello-cloudflare-do" placeholder="Payload to echo" disabled />
+            <button id="echoBtn" type="submit" class="btn btn-secondary" disabled>Invoke Echo</button>
+          </form>
+          <div id="echoResult" class="code-box muted">Connect and invoke Echo or click "Send Edge Ping" to measure zero-wake edge auto-response latency.</div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>DO Status &amp; WhoAmI Snapshot</h2>
+            <span class="hint">Immutable <code>cid:</code>/<code>uid:</code> tags</span>
+          </div>
+          <pre id="statusJson" class="code-box">Connect to inspect SignalRHubDO state...</pre>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Wire &amp; Protocol Log</h2>
+            <button id="clearLogBtn" class="btn-link">Clear</button>
+          </div>
+          <div id="eventLog" class="event-log"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

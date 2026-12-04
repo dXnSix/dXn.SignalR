@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 · Hibernation, Presence &amp; Multiplexed Alarms — dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge badge-cf">CF DO · 03</span>
+        <div>
+          <h1>Hibernation, Presence &amp; Multiplexed Alarm Console</h1>
+          <p class="subtitle">Zero-Wake Edge JSON Ping Auto-Response · Single Multiplexed DO Alarm (<code>signalr_timers</code>) · Cold-Start Orphan Reconciliation</p>
+        </div>
+      </div>
+      <div class="status-cluster">
+        <span id="connBadge" class="status-pill status-disconnected">
+          <span class="dot"></span>
+          <span id="connText">Disconnected</span>
+        </span>
+        <span class="meta-pill mono">Shard: presence-global</span>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Live WebSockets</div>
+        <div id="kpiSockets" class="kpi-value">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Pending <code>signalr_timers</code></div>
+        <div id="kpiTimers" class="kpi-value">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Cold-Start Orphans Cleaned</div>
+        <div id="kpiOrphans" class="kpi-value">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Emptied Groups</div>
+        <div id="kpiGroups" class="kpi-value">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Edge Ping RTT (0 DO Wake)</div>
+        <div id="kpiPing" class="kpi-value mono">—</div>
+      </div>
+    </section>
+
+    <section class="card control-bar">
+      <div class="field">
+        <label for="nameInput">Presence Display Name</label>
+        <input id="nameInput" type="text" value="browser-operator" />
+      </div>
+      <div class="field">
+        <label for="statusSelect">Presence Status</label>
+        <select id="statusSelect">
+          <option value="online">online</option>
+          <option value="busy">busy</option>
+          <option value="away">away</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button id="checkInBtn" class="btn btn-primary" disabled>CheckIn</button>
+        <button id="refreshBtn" class="btn btn-secondary" disabled>GetHibernationReport</button>
+        <button id="edgePingBtn" class="btn btn-accent">Trigger Edge JSON Ping (0 DO Wake)</button>
+        <button id="disconnectBtn" class="btn btn-ghost" disabled>Disconnect</button>
+      </div>
+    </section>
+
+    <main class="main-grid">
+      <section class="card">
+        <div class="card-header">
+          <h2>Live DO Presence Roster (<code>presence_members</code>)</h2>
+          <span class="hint">Reconciled against <code>state.get_websockets()</code> on cold start</span>
+        </div>
+        <div id="rosterList" class="roster-list"></div>
+
+        <div class="card-header" style="margin-top:8px;">
+          <h2>Alarm &amp; Hibernation Event Stream</h2>
+          <button id="clearLogBtn" class="btn-link">Clear</button>
+        </div>
+        <div id="eventLog" class="event-log"></div>
+      </section>
+
+      <aside class="side-stack">
+        <section class="card">
+          <div class="card-header">
+            <h2>Multiplexed DO Alarm Scheduler</h2>
+            <span class="hint"><code>signalr_timers</code> -> single DO alarm slot</span>
+          </div>
+          <p class="hint">Schedule a custom <code>presence_sweep</code> timer into <code>signalr_timers</code>. Cloudflare wakes <code>PresenceHubDO::alarm()</code> at <code>MIN(fire_at_ms)</code>, marks stale online members <code>idle</code>, and broadcasts <code>PresenceSweepCompleted</code>.</p>
+          <div class="two-col">
+            <div class="field">
+              <label for="delayMsInput">Alarm Delay (ms)</label>
+              <input id="delayMsInput" type="number" min="250" max="60000" value="2500" />
+            </div>
+            <div class="field">
+              <label for="thresholdMsInput">Idle Threshold (ms)</label>
+              <input id="thresholdMsInput" type="number" min="100" max="60000" value="1000" />
+            </div>
+          </div>
+          <div class="actions">
+            <button id="scheduleSweepBtn" class="btn btn-primary" disabled>SchedulePresenceSweep</button>
+            <button id="quickSweepBtn" class="btn btn-secondary" disabled>Quick Sweep (1.5s / 500ms)</button>
+          </div>
+          <div id="pingBox" class="code-box muted">Click "Trigger Edge JSON Ping" to send {"type":6}\x1e directly to Cloudflare's WebSocket auto-response pair (0 DO wake).</div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Pending Multiplexed Timers (<code>signalr_timers</code>)</h2>
+            <span class="hint">Handshake + Orphan Sweep + Custom</span>
+          </div>
+          <div id="timersList" class="timer-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Raw <code>GetHibernationReport</code> JSON</h2>
+          </div>
+          <pre id="reportJson" class="code-box">Connecting to /hubs/presence...</pre>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

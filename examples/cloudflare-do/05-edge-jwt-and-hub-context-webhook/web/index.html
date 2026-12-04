@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 · Edge HS256 JWT &amp; Order Webhook Simulator — dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge badge-cf">CF DO · 05</span>
+        <div>
+          <h1>Edge HS256 JWT &amp; Order Webhook Simulator</h1>
+          <p class="subtitle">Stateless Edge <code>JwtHs256Validator</code> · Anti-Spoofing Header Sanitization · Public <code>/__dispatch</code> 403 · <code>CloudflareHubContext</code> Webhooks</p>
+        </div>
+      </div>
+      <div class="status-cluster">
+        <span id="connBadge" class="status-pill status-disconnected">
+          <span class="dot"></span>
+          <span id="connText">Disconnected</span>
+        </span>
+        <span id="uidPill" class="meta-pill mono">uid: —</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Edge Security Boundary Probes (Zero DO Wake on Reject)</h2>
+        <span class="hint">Verify <code>403 Forbidden</code>, <code>401 Unauthorized</code>, and anti-spoofing directly against the Edge Worker</span>
+      </div>
+      <div class="actions">
+        <button id="probeDispatchBtn" class="btn btn-danger">Probe POST /__dispatch (Expect 403)</button>
+        <button id="probeAnonBtn" class="btn btn-secondary">Probe Unauthenticated /negotiate (Expect 401)</button>
+        <button id="probeExpiredBtn" class="btn btn-secondary">Probe Expired HS256 JWT (Expect 401)</button>
+        <button id="probeSpoofBtn" class="btn btn-accent">Verify X-SignalR-User-Id Spoof Strip</button>
+      </div>
+      <div id="probeOutput" class="code-box muted">Click any security probe above to observe Edge Worker enforcement live.</div>
+    </section>
+
+    <main class="main-grid">
+      <section class="side-stack">
+        <section class="card">
+          <div class="card-header">
+            <h2>1. Mint HS256 JWT &amp; Connect to <code>/hubs/orders</code></h2>
+            <span class="hint">Signed in-browser via Web Crypto HMAC-SHA256</span>
+          </div>
+          <div class="three-col">
+            <div class="field">
+              <label for="subInput">Subject (<code>sub</code> -> <code>uid:</code>)</label>
+              <input id="subInput" type="text" value="customer-42" />
+            </div>
+            <div class="field">
+              <label for="roleInput">Claim: <code>role</code></label>
+              <input id="roleInput" type="text" value="buyer" />
+            </div>
+            <div class="field">
+              <label for="ttlInput">TTL (seconds)</label>
+              <input id="ttlInput" type="number" value="600" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="jwtBox">Active HS256 JWT</label>
+            <textarea id="jwtBox" rows="2" class="mono"></textarea>
+          </div>
+          <div class="actions">
+            <button id="mintValidBtn" class="btn btn-secondary">Mint Valid JWT</button>
+            <button id="mintExpiredBtn" class="btn btn-ghost">Mint Expired JWT (-60s)</button>
+            <button id="connectBtn" class="btn btn-primary">Connect with JWT</button>
+            <button id="disconnectBtn" class="btn btn-ghost" disabled>Disconnect</button>
+          </div>
+          <div class="input-row">
+            <input id="merchantSubInput" type="text" value="acme" placeholder="Merchant group to subscribe" disabled />
+            <button id="subscribeMerchantBtn" class="btn btn-secondary" disabled>SubscribeMerchant</button>
+            <button id="whoAmIBtn" class="btn btn-accent" disabled>Invoke WhoAmI</button>
+          </div>
+          <pre id="profileJson" class="code-box">Connect with a valid HS256 JWT to inspect verified DO AuthProfile...</pre>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>2. External Order Webhook Simulator (<code>POST /webhooks/order-event</code>)</h2>
+            <span class="hint">Dispatches via <code>CloudflareHubContext::for_partition</code></span>
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="orderIdInput">Order ID</label>
+              <input id="orderIdInput" type="text" value="ORD-9042" />
+            </div>
+            <div class="field">
+              <label for="customerIdInput">Target Customer (<code>send_user</code>)</label>
+              <input id="customerIdInput" type="text" value="customer-42" />
+            </div>
+            <div class="field">
+              <label for="webhookMerchantInput">Merchant Group (<code>send_group</code>)</label>
+              <input id="webhookMerchantInput" type="text" value="acme" />
+            </div>
+            <div class="field">
+              <label for="orderStatusSelect">Order Status</label>
+              <select id="orderStatusSelect">
+                <option value="created">created</option>
+                <option value="paid">paid</option>
+                <option value="packed">packed</option>
+                <option value="shipped" selected>shipped</option>
+                <option value="delivered">delivered</option>
+                <option value="refunded">refunded</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="webhookKeyInput">Header: <code>X-Webhook-Key</code></label>
+            <input id="webhookKeyInput" type="text" value="dxn-signalr-ex-05-webhook-key-change-in-prod" class="mono" />
+          </div>
+          <div class="actions">
+            <button id="fireWebhookBtn" class="btn btn-primary">Fire POST /webhooks/order-event</button>
+            <button id="fireBadKeyBtn" class="btn btn-ghost">Test Bad Webhook Key (Expect 401)</button>
+          </div>
+          <div id="webhookStatus" class="code-box muted">Fire a webhook payload to push real-time OrderStatusChanged + MerchantOrderAlert events.</div>
+        </section>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Real-Time <code>CloudflareHubContext</code> Alert Stream</h2>
+          <button id="clearFeedBtn" class="btn-link">Clear</button>
+        </div>
+        <div id="alertFeed" class="feed"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

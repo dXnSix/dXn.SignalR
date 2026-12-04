@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>06 · Upstream-to-DO SignalR Client Bridge Console — dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge badge-cf">CF DO · 06</span>
+        <div>
+          <h1>Upstream-to-DO SignalR Client Bridge Console</h1>
+          <p class="subtitle">Upstream Tokio <code>MarketFeedHub</code> &rarr; Outbound SignalR Client inside <code>BridgeHubDO</code> &rarr; SQLite <code>bridge_events</code> &rarr; Downstream Edge Fan-Out</p>
+        </div>
+      </div>
+      <div class="status-cluster">
+        <span id="connBadge" class="status-pill status-disconnected">
+          <span class="dot"></span>
+          <span id="connText">Disconnected</span>
+        </span>
+        <span id="bridgeBadge" class="meta-pill mono">Bridge: —</span>
+      </div>
+    </header>
+
+    <div class="banner">
+      <strong>Cloudflare Hibernation Tradeoff:</strong> Incoming downstream WebSockets on <code>/hubs/edge</code> hibernate cleanly, while an open <em>outbound</em> <code>worker::WebSocket::connect</code> socket to the upstream server keeps <code>BridgeHubDO</code> awake. Amortize one bridge DO across many downstream viewers and persist events in SQLite <code>bridge_events</code> with alarm-driven reconnects.
+    </div>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">DO Bridge Status</div>
+        <div id="kpiBridgeStatus" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Subscribed Ticker</div>
+        <div id="kpiTicker" class="kpi-value mono">DXN</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Latest Bridged Quote</div>
+        <div id="kpiLatest" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">SQLite <code>bridge_events</code> Rows</div>
+        <div id="kpiCachedCount" class="kpi-value">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Upstream Tokio Server</div>
+        <div id="kpiUpstream" class="kpi-value mono">—</div>
+      </div>
+    </section>
+
+    <section class="two-panel-controls">
+      <section class="card">
+        <div class="card-header">
+          <h2>1. Publish Quote into Upstream Tokio Server</h2>
+          <span class="hint"><code>POST /api/upstream/publish</code> &rarr; <code>MarketFeedHub</code></span>
+        </div>
+        <form id="publishForm" class="input-row">
+          <input id="pubSymbolInput" type="text" value="DXN" placeholder="Symbol" style="max-width:110px;" />
+          <input id="pubPriceInput" type="number" step="0.05" value="145.75" placeholder="Price" style="max-width:140px;" />
+          <button type="button" id="bumpDownBtn" class="btn btn-ghost">-0.50</button>
+          <button type="button" id="bumpUpBtn" class="btn btn-ghost">+0.50</button>
+          <button id="publishBtn" type="submit" class="btn btn-primary">Publish Upstream Quote</button>
+        </form>
+        <div id="publishResult" class="code-box muted">Publish a custom quote into the upstream Tokio server and watch it travel through BridgeHubDO into SQLite and downstream clients!</div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>2. Outbound DO Bridge Controls</h2>
+          <span class="hint"><code>ConnectUpstream</code> &middot; <code>GetBridgeStatus</code></span>
+        </div>
+        <div class="input-row">
+          <input id="tickerInput" type="text" value="DXN" placeholder="Ticker to subscribe" style="max-width:140px;" />
+          <button id="connectBridgeBtn" class="btn btn-accent" disabled>ConnectUpstream (DO Outbound)</button>
+          <button id="refreshCacheBtn" class="btn btn-secondary" disabled>Refresh SQLite Cache</button>
+        </div>
+        <pre id="statusJson" class="code-box">Connecting to /hubs/edge...</pre>
+      </section>
+    </section>
+
+    <main class="main-grid">
+      <section class="card">
+        <div class="card-header">
+          <h2>Live Downstream <code>EdgeQuote</code> Stream (<code>/hubs/edge</code>)</h2>
+          <button id="clearFeedBtn" class="btn-link">Clear</button>
+        </div>
+        <div id="quoteFeed" class="feed"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>DO SQLite Cache (<code>bridge_events</code>)</h2>
+          <span class="hint">Survives DO eviction &amp; upstream reconnects</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Seq</th>
+                <th>Symbol</th>
+                <th>Price</th>
+                <th>Cached At</th>
+              </tr>
+            </thead>
+            <tbody id="cacheTableBody">
+              <tr><td colspan="4" class="muted">Loading SQLite cache...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

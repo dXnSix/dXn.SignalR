@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 · Room-Sharded Collaborative Board — dXn.SignalR</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge badge-cf">CF DO · 02</span>
+        <div>
+          <h1>Room-Sharded Collaborative Board</h1>
+          <p class="subtitle"><code>PathPartitionShardRouter</code> (<code>/hubs/rooms/{room}</code>) · SQLite <code>signalr_groups</code> · <code>ConnectionSnapshot</code> SQLite Spill</p>
+        </div>
+      </div>
+      <div class="status-cluster">
+        <span id="connBadge" class="status-pill status-disconnected">
+          <span class="dot"></span>
+          <span id="connText">Disconnected</span>
+        </span>
+        <span id="roomPill" class="meta-pill mono">DO Shard: —</span>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Active Room DO Shard</div>
+        <div id="kpiShard" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Connection ID</div>
+        <div id="kpiCid" class="kpi-value mono">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">SQLite Groups Joined</div>
+        <div id="kpiGroups" class="kpi-value mono">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Storage Mode</div>
+        <div id="kpiSpill" class="kpi-value">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Spill Threshold</div>
+        <div id="kpiThreshold" class="kpi-value mono">2,048 B (CF max 16 KiB)</div>
+      </div>
+    </section>
+
+    <section class="card control-bar">
+      <div class="field">
+        <label for="roomInput">Room Partition (Isolated SQLite DO)</label>
+        <input id="roomInput" type="text" value="design" placeholder="design, engineering, ..." />
+      </div>
+      <div class="field">
+        <label for="authorInput">Author Handle</label>
+        <input id="authorInput" type="text" value="web-designer" />
+      </div>
+      <div class="actions">
+        <button id="switchRoomBtn" class="btn btn-primary">Connect / Switch Room DO</button>
+        <button id="disconnectBtn" class="btn btn-secondary" disabled>Disconnect</button>
+        <button id="inspectBtn" class="btn btn-accent" disabled>InspectStorage</button>
+      </div>
+      <div class="chip-row full-row">
+        <span class="hint">Quick Switch DO:</span>
+        <button type="button" class="chip room-chip" data-room="design">Room: design (Rust alice &amp; bob live)</button>
+        <button type="button" class="chip room-chip" data-room="engineering">Room: engineering (Rust carol live)</button>
+        <button type="button" class="chip room-chip" data-room="product">Room: product (empty isolated DO)</button>
+      </div>
+    </section>
+
+    <main class="main-grid">
+      <section class="card">
+        <div class="card-header">
+          <h2>Sub-Channels (SQLite <code>signalr_groups</code>)</h2>
+          <span class="hint">Traffic is strictly isolated to the active room DO</span>
+        </div>
+
+        <div class="input-row">
+          <input id="channelInput" type="text" value="whiteboard" placeholder="Channel name" disabled />
+          <button id="joinChannelBtn" class="btn btn-secondary" disabled>JoinChannel</button>
+          <button id="leaveChannelBtn" class="btn btn-ghost" disabled>LeaveChannel</button>
+        </div>
+
+        <div id="joinedPills" class="pill-list"></div>
+
+        <div id="boardFeed" class="feed"></div>
+
+        <form id="publishForm" class="input-row">
+          <input id="updateInput" type="text" placeholder="Publish collaborative update to selected channel..." autocomplete="off" disabled />
+          <button id="publishBtn" type="submit" class="btn btn-primary" disabled>PublishToChannel</button>
+        </form>
+      </section>
+
+      <aside class="side-stack">
+        <section class="card">
+          <div class="card-header">
+            <h2><code>HubCallerContext.Items</code> Spill Lab</h2>
+            <span id="spillBadge" class="spill-badge spill-inline">Inline Attachment</span>
+          </div>
+          <p class="hint">Small items remain inline in the WebSocket <code>ConnectionSnapshot</code> attachment (&le;2 KiB demo threshold / 16 KiB Cloudflare ceiling). Larger payloads transparently spill into SQLite <code>signalr_connection_items</code>.</p>
+
+          <div class="chip-row">
+            <button type="button" id="presetSmallBtn" class="chip" disabled>Fill Small Note (48 B · Inline)</button>
+            <button type="button" id="presetMediumBtn" class="chip" disabled>Fill 4 KiB Draft (SQLite Spill)</button>
+            <button type="button" id="presetHugeBtn" class="chip" disabled>Fill 18 KiB Payload (&gt;16 KiB CF Limit)</button>
+          </div>
+
+          <div class="field">
+            <label for="draftKeyInput">Item Key</label>
+            <input id="draftKeyInput" type="text" value="sticky-note" disabled />
+          </div>
+          <div class="field">
+            <label for="draftContentInput">Payload (<span id="draftByteCount" class="mono">0 B</span>)</label>
+            <textarea id="draftContentInput" rows="4" placeholder="Enter item payload..." disabled></textarea>
+          </div>
+          <div class="actions">
+            <button id="saveDraftBtn" class="btn btn-primary" disabled>SaveDraft</button>
+            <button id="loadDraftBtn" class="btn btn-secondary" disabled>LoadDraft (Rehydrate)</button>
+          </div>
+          <div id="draftResult" class="code-box muted">Save a small vs &gt;2 KiB / &gt;16 KiB payload and watch SQLite spill update live.</div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Live <code>InspectStorage</code> Telemetry</h2>
+            <span class="hint">Direct DO SQLite read</span>
+          </div>
+          <pre id="storageJson" class="code-box">Connect to a room to inspect DO SQLite tables...</pre>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

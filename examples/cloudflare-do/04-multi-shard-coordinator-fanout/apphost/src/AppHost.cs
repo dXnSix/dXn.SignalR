@@ -5,6 +5,7 @@ IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(ar
 string exampleDir = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, ".."));
 string repoRoot = FindRepositoryRoot(exampleDir);
 string workerDir = Path.Combine(exampleDir, "worker");
+string webDir = Path.Combine(exampleDir, "web");
 string clientManifest = Path.Combine(exampleDir, "client", "Cargo.toml");
 
 const string WorkerBuildVersion = "0.9.0";
@@ -52,7 +53,10 @@ string workerPath = string.IsNullOrEmpty(existingPath)
   ? workerBuildBinDir
   : $"{workerBuildBinDir}{Path.PathSeparator}{existingPath}";
 
-string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wrangler-examples", "04-multi-shard-coordinator-fanout");
+string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wr", "04");
+string assetsStageDir = Path.Combine(repoRoot, "artifacts-temp", "wa", "04");
+Directory.CreateDirectory(assetsStageDir);
+
 IResourceBuilder<ExecutableResource> worker = builder
   .AddExecutable("cf-multi-shard-fanout", "node", workerDir)
   .WithEnvironment("PATH", workerPath)
@@ -66,6 +70,12 @@ if(toolsNodeInstall is not null)
   worker.WaitForCompletion(toolsNodeInstall);
 }
 
+builder.Eventing.Subscribe<BeforeResourceStartedEvent>(worker.Resource, (_, _) =>
+{
+  StageWebAssets(webDir, toolsNodeDir, assetsStageDir);
+  return Task.CompletedTask;
+});
+
 EndpointReference workerHttp = worker.GetEndpoint("http");
 worker.WithArgs(context =>
 {
@@ -73,6 +83,8 @@ worker.WithArgs(context =>
   context.Args.Add("dev");
   context.Args.Add("--config");
   context.Args.Add(Path.Combine(workerDir, "wrangler.toml"));
+  context.Args.Add("--assets");
+  context.Args.Add(assetsStageDir);
   context.Args.Add("--local");
   context.Args.Add("--ip");
   context.Args.Add("127.0.0.1");
@@ -105,6 +117,24 @@ builder
   .WaitFor(worker);
 
 await builder.Build().RunAsync().ConfigureAwait(false);
+
+static void StageWebAssets(string sourceWebDir, string toolsNodeDir, string destinationDir)
+{
+  Directory.CreateDirectory(destinationDir);
+  foreach(string file in Directory.GetFiles(sourceWebDir))
+  {
+    File.Copy(file, Path.Combine(destinationDir, Path.GetFileName(file)), overwrite: true);
+  }
+
+  string vendorDir = Path.Combine(destinationDir, "vendor");
+  Directory.CreateDirectory(vendorDir);
+
+  string signalrJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr", "dist", "browser", "signalr.min.js");
+  string msgpackJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr-protocol-msgpack", "dist", "browser", "signalr-protocol-msgpack.min.js");
+
+  File.Copy(signalrJs, Path.Combine(vendorDir, "signalr.min.js"), overwrite: true);
+  File.Copy(msgpackJs, Path.Combine(vendorDir, "signalr-protocol-msgpack.min.js"), overwrite: true);
+}
 
 static string FindRepositoryRoot(string startDirectory)
 {

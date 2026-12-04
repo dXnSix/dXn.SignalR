@@ -43,6 +43,7 @@ struct StorageInspection {
     joined_channels: Vec<String>,
     spilled_item_keys: Vec<String>,
     in_memory_item_count: usize,
+    spill_threshold_bytes: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,6 +158,7 @@ fn build_collab_descriptor() -> Arc<HubDescriptor> {
                         joined_channels,
                         spilled_item_keys,
                         in_memory_item_count,
+                        spill_threshold_bytes: DEMO_ATTACHMENT_SPILL_BYTES,
                     };
                     Ok(Some(EncodedArg::from_serialize(&report)?))
                 })
@@ -181,11 +183,12 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return Response::error("Forbidden", 403);
     }
 
-    if req.method() == Method::Get && path == "/" {
+    if req.method() == Method::Get && (path == "/" || path == "/api/info") {
         return Response::from_json(&serde_json::json!({
             "example": "02-room-sharded-collab",
             "status": "ready",
             "hubPattern": "/hubs/rooms/{room}",
+            "spillThresholdBytes": DEMO_ATTACHMENT_SPILL_BYTES,
             "health": "/health"
         }));
     }

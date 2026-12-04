@@ -1,9 +1,10 @@
 // Aspire AppHost for Example 06: SignalR Client Inside a Cloudflare Durable Object Bridge.
 // Orchestrates:
 // 1. Upstream native Rust Tokio SignalR server (`upstream-server/`) on a dynamic HTTP port.
-// 2. Cloudflare Worker + SQLite Durable Object (`worker/`) connecting outbound as a SignalR
-//    client to the upstream server and re-broadcasting to downstream hibernating clients.
-// 3. Live Rust client driver (`client/`) exercising upstream publish -> DO bridge -> downstream.
+// 2. Cloudflare Worker + SQLite Durable Object (`worker/`) with interactive frontend staged
+//    into artifacts-temp/wrangler-assets/ connecting outbound as a SignalR client to upstream.
+// 3. Always-running Rust client driver (`client/`) streaming live upstream quotes & monitoring
+//    downstream bridged EdgeQuote fan-out.
 
 IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
 
@@ -11,6 +12,7 @@ string exampleDir = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, ".."
 string repoRoot = FindRepositoryRoot(exampleDir);
 string upstreamManifest = Path.Combine(exampleDir, "upstream-server", "Cargo.toml");
 string workerDir = Path.Combine(exampleDir, "worker");
+string webDir = Path.Combine(exampleDir, "web");
 string clientManifest = Path.Combine(exampleDir, "client", "Cargo.toml");
 
 // 1. Upstream Rust Tokio SignalR Server (`upstream-server/`).
@@ -84,7 +86,10 @@ string workerPath = string.IsNullOrEmpty(existingPath)
   ? workerBuildBinDir
   : $"{workerBuildBinDir}{Path.PathSeparator}{existingPath}";
 
-string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wrangler-examples", "06-do-signalr-client-bridge");
+string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wr", "06");
+string assetsStageDir = Path.Combine(repoRoot, "artifacts-temp", "wa", "06");
+Directory.CreateDirectory(assetsStageDir);
+
 IResourceBuilder<ExecutableResource> worker = builder
   .AddExecutable("cf-do-signalr-bridge", "node", workerDir)
   .WithEnvironment("PATH", workerPath)
@@ -99,6 +104,12 @@ if(toolsNodeInstall is not null)
   worker.WaitForCompletion(toolsNodeInstall);
 }
 
+builder.Eventing.Subscribe<BeforeResourceStartedEvent>(worker.Resource, (_, _) =>
+{
+  StageWebAssets(webDir, toolsNodeDir, assetsStageDir);
+  return Task.CompletedTask;
+});
+
 EndpointReference workerHttp = worker.GetEndpoint("http");
 worker.WithArgs(context =>
 {
@@ -106,6 +117,8 @@ worker.WithArgs(context =>
   context.Args.Add("dev");
   context.Args.Add("--config");
   context.Args.Add(Path.Combine(workerDir, "wrangler.toml"));
+  context.Args.Add("--assets");
+  context.Args.Add(assetsStageDir);
   context.Args.Add("--local");
   context.Args.Add("--ip");
   context.Args.Add("127.0.0.1");
@@ -144,6 +157,24 @@ builder
   .WaitFor(worker);
 
 await builder.Build().RunAsync().ConfigureAwait(false);
+
+static void StageWebAssets(string sourceWebDir, string toolsNodeDir, string destinationDir)
+{
+  Directory.CreateDirectory(destinationDir);
+  foreach(string file in Directory.GetFiles(sourceWebDir))
+  {
+    File.Copy(file, Path.Combine(destinationDir, Path.GetFileName(file)), overwrite: true);
+  }
+
+  string vendorDir = Path.Combine(destinationDir, "vendor");
+  Directory.CreateDirectory(vendorDir);
+
+  string signalrJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr", "dist", "browser", "signalr.min.js");
+  string msgpackJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr-protocol-msgpack", "dist", "browser", "signalr-protocol-msgpack.min.js");
+
+  File.Copy(signalrJs, Path.Combine(vendorDir, "signalr.min.js"), overwrite: true);
+  File.Copy(msgpackJs, Path.Combine(vendorDir, "signalr-protocol-msgpack.min.js"), overwrite: true);
+}
 
 static string FindRepositoryRoot(string startDirectory)
 {

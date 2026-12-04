@@ -11,5 +11,5 @@ description = "Live dxn-signalr-client demo driver for Example 01 (Single-Shard 
 [dependencies]
 dxn-signalr-client = { path = "../../../../crates/dxn-signalr-client", features = ["messagepack"] }
 serde = { version = "1.0.228", features = ["derive"] }
-tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "time", "sync"] }
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "time", "sync", "signal"] }
 url = "2.5"
