@@ -10,15 +10,16 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge-cf">04 · Hybrid TS Actor + Rust DO</span>
+        <span class="badge-cf">04 · Hybrid TS Actor + Rust DO + Rust Client UI</span>
         <div>
           <h1>OrderWorkflowActor → Rust <code>SignalRHubDO</code> Console</h1>
-          <p class="subtitle">TypeScript <code>@cloudflare/actors</code> + Alarms + <code>HubControlCommand</code> → Rust <code>dxn-signalr-cloudflare</code> (JSON &amp; MessagePack)</p>
+          <p class="subtitle">Client-Hosted UI driven by Dual-Protocol (JSON + MessagePack) Rust <code>dxn-signalr-client</code> ↔ TS <code>@cloudflare/actors</code> + Rust <code>dxn-signalr-cloudflare</code></p>
         </div>
       </div>
       <div class="topbar-actions">
-        <div class="protocol-toggle" role="group" aria-label="Wire protocol">
-          <button id="btn-proto-json" class="proto-btn active" type="button">JSON</button>
+        <div class="protocol-toggle" role="group" aria-label="Wire protocol filter">
+          <button id="btn-proto-both" class="proto-btn active" type="button">Both</button>
+          <button id="btn-proto-json" class="proto-btn" type="button">JSON</button>
           <button id="btn-proto-msgpack" class="proto-btn" type="button">MessagePack</button>
         </div>
         <span id="status-pill" class="status-pill status-connecting">Connecting…</span>
@@ -77,7 +78,7 @@
             </div>
             <button class="btn btn-primary" type="submit">Create Order &amp; Trigger 2s Alarm</button>
           </form>
-          <div id="order-submit-result" class="probe-box muted">Submit an order to watch live immediate + alarm-driven fan-out.</div>
+          <div id="order-submit-result" class="probe-box muted">Submit an order to watch live JSON &amp; MessagePack delivery from Rust <code>dxn-signalr-client</code>.</div>
         </section>
 
         <section class="card">
@@ -96,11 +97,11 @@
             <button id="btn-probe-dispatch" class="btn btn-danger" type="button">Probe /__dispatch (403)</button>
           </div>
           <div id="probe-result" class="probe-box muted">
-            Toggle JSON vs MessagePack above, invoke <code>PingHub</code>, or verify public <code>/__dispatch</code> returns <code>403 Forbidden</code>.
+            Select Both / JSON / MessagePack above, invoke <code>PingHub</code> on the live Rust clients, or probe public <code>/__dispatch</code> for <code>403 Forbidden</code>.
           </div>
           <p class="hint">
-            The always-running Rust <code>client-driver</code> keeps BOTH a JSON and a MessagePack client subscribed to
-            <code>orders-eu</code> and logs every event in Aspire.
+            Both a <strong>JSON</strong> and a <strong>MessagePack</strong> Rust <code>dxn-signalr-client</code> stay subscribed to
+            <code>SignalRHubDO</code> simultaneously and stream decoded frames here over SSE.
           </p>
         </section>
       </aside>
@@ -138,10 +139,10 @@
         <section class="card">
           <div class="card-header">
             <div>
-              <h2>Live Rust <code>SignalRHubDO</code> Push Stream</h2>
+              <h2>Live Rust <code>dxn-signalr-client</code> Push Stream</h2>
               <p class="small muted">
-                Receiving <code>OrderEvent</code> &amp; 2s alarm-driven <code>OrderFollowUp</code> frames over
-                <code id="active-proto-label">json</code>.
+                Receiving <code>OrderEvent</code> &amp; 2s alarm-driven <code>OrderFollowUp</code> frames via Rust
+                <code>dxn-signalr-client</code> (filter: <code id="active-proto-label">both</code>).
               </p>
             </div>
             <button id="btn-clear-events" class="btn btn-ghost" type="button">Clear</button>
@@ -180,8 +181,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
-  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

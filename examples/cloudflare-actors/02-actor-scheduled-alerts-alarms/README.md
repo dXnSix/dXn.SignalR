@@ -1,17 +1,11 @@
 # 02 — `@cloudflare/actors` Multi-Alarm Scheduler (`AlertSchedulerActor`)
 
-Full-stack interactive multi-alarm scheduler built with `@cloudflare/actors` (`this.alarms.schedule` for delay seconds, `Date` timestamps, and 5-field cron expressions), SQLite schema migrations (`this.storage.migrations`), hibernating SignalR WebSocket push notifications, a live browser Scheduler UI, and an always-running Rust `dxn-signalr-client` subscriber.
+Full-stack interactive multi-alarm scheduler pairing a pure Cloudflare `@cloudflare/actors` backend (`this.alarms.schedule` for delay seconds, `Date` timestamps, and 5-field cron expressions; SQLite migrations; hibernating SignalR WebSockets) with a client-hosted Scheduler UI powered directly by Rust `dxn-signalr-client`.
 
-## What this example demonstrates
+## Architecture
 
-- **Interactive Multi-Alarm Scheduler UI (`GET /`)**: schedule delayed, `Date` timestamp, and 5-field cron alarms from the browser, inspect the live `this.alarms.getSchedules()` table, cancel individual schedules, and watch `AlertFired` & `StatusHeartbeat` pushes arrive in real time (zero CDN dependencies).
-- **Three `@cloudflare/actors` alarm modes** multiplexed over Cloudflare's single Durable Object alarm:
-  - Delayed alarm (`this.alarms.schedule(delaySeconds, "onAlertTriggered", payload)`)
-  - Timestamp alarm (`this.alarms.schedule(targetDate, "onAlertTriggered", payload)`)
-  - Recurring cron alarm (`this.alarms.schedule("* * * * *", "onHeartbeatCron", payload)`)
-- **Alarm management** via `this.alarms.getSchedules()` and `this.alarms.cancelSchedule(id)`.
-- **SQLite schema migrations** via `this.storage.migrations` and `this.storage.runMigrations()` for `alert_subscriptions` and `fired_alerts`.
-- **Always-running Rust `dxn-signalr-client` subscriber** staying **`Running`** in Aspire on channel `ops` after initial verification to log every browser-triggered `AlertFired` and `StatusHeartbeat` push in real time (pass `--once` to exit after verification).
+- **`actor-alert-scheduler` (Pure Cloudflare Actor Backend):** Runs `wrangler dev --local` with no static assets. `GET /` returns a `200 OK` JSON discovery document (`/alerts`, `/schedules`, `/health`), while `AlertSchedulerActor` multiplexes unlimited logical alarms over Cloudflare's single DO alarm slot and persists `alert_subscriptions` / `fired_alerts` in SQLite.
+- **`client-driver` (Rust `dxn-signalr-client` + Interactive Scheduler UI):** Verifies all three alarm modes (delayed seconds, `Date` timestamp, 5-field cron) plus `ListSchedules`, `ListFiredAlerts`, and `CancelSchedule`, then stays **`Running (Healthy)`** serving the interactive Scheduler UI on its own Aspire HTTP endpoint (`GET /`, `/api/state`, `/events` SSE, `/api/subscribe`, `/api/schedule/delayed`, `/api/schedule/timestamp`, `/api/schedule/cron`, `/api/schedule/cancel`, `/api/schedules`, `/api/history`, `/api/reconnect`). Pass `--once` to run headless verification and exit.
 
 ## Run with Aspire
 
@@ -22,11 +16,11 @@ aspire run
 
 ## Interactive Workflows to Try
 
-Open the `actor-alert-scheduler` endpoint URL from the Aspire Dashboard in your browser:
+Click the **`client-driver`** endpoint URL in the Aspire Dashboard to open the interactive Scheduler UI:
 
-1. **Schedule a Delayed Alarm:** Enter an alert message and delay (e.g., `3` seconds), click **Schedule Delayed Alarm**, watch it appear in the live `getSchedules()` queue, and see the `AlertFired` SignalR push arrive in both the browser and the Aspire `client-driver` logs.
+1. **Schedule a Delayed Alarm:** Enter an alert message and delay (e.g., `3` seconds), click **Schedule Delayed Alarm** (executes `ScheduleDelayedAlert` via Rust `dxn-signalr-client`), watch it appear in `getSchedules()`, and watch the `AlertFired` push arrive live via SSE.
 2. **Schedule a `Date` Timestamp Alarm:** Set an offset in seconds (previewing the exact ISO target `Date`) and watch `AlertSchedulerActor` wake and broadcast `AlertFired` (`kind: "scheduled"`).
-3. **Register & Cancel Cron Heartbeats:** Click a 5-field cron preset (`* * * * *`, `*/2 * * * *`), verify it appears in `getSchedules()`, watch `StatusHeartbeat` frames arrive, and click **Cancel** to invoke `this.alarms.cancelSchedule(id)`.
+3. **Register & Cancel Cron Heartbeats:** Click a 5-field cron preset (`* * * * *`, `*/2 * * * *`), verify it appears in `getSchedules()`, watch `StatusHeartbeat` frames arrive, and click **Cancel** to invoke `CancelSchedule(id)` via Rust `dxn-signalr-client`.
 4. **Switch Channels & Reload SQLite History:** Switch between `ops`, `deploys`, and `billing` and reload persisted `fired_alerts` rows from SQLite.
 
 ## Manual checks

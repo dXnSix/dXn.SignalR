@@ -10,15 +10,15 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge-cf">02 · @cloudflare/actors</span>
+        <span class="badge-cf">02 · @cloudflare/actors + Rust Client UI</span>
         <div>
           <h1>AlertSchedulerActor — Multi-Alarm Scheduler</h1>
-          <p class="subtitle"><code>this.alarms.schedule</code> (Delay · Date · Cron) · SQLite Migrations · Hibernating SignalR Push</p>
+          <p class="subtitle">Client-Hosted UI driven by Rust <code>dxn-signalr-client</code> ↔ <code>this.alarms.schedule</code> (Delay · Date · Cron)</p>
         </div>
       </div>
       <div class="topbar-actions">
         <span id="status-pill" class="status-pill status-connecting">Connecting…</span>
-        <button id="btn-reconnect" class="btn btn-secondary" type="button">Reconnect</button>
+        <button id="btn-reconnect" class="btn btn-secondary" type="button">Reconnect Rust Client</button>
       </div>
     </header>
 
@@ -40,7 +40,7 @@
         <strong id="stat-heartbeats" class="metric-value violet">0</strong>
       </div>
       <div class="metric-card">
-        <span class="metric-label">Active Sockets (Browser + Rust)</span>
+        <span class="metric-label">Active Sockets</span>
         <strong id="stat-sockets" class="metric-value">0</strong>
       </div>
     </section>
@@ -59,8 +59,8 @@
             <button type="button" class="chip channel-chip" data-channel="billing">billing</button>
           </div>
           <p class="hint">
-            The always-running Rust <code>dxn-signalr-client</code> is subscribed to <code>ops</code> and logs
-            every alarm push alongside this UI.
+            Every form below invokes the live Rust <code>dxn-signalr-client</code> connection to
+            <code>AlertSchedulerActor</code>, streaming <code>AlertFired</code> &amp; <code>StatusHeartbeat</code> pushes back here via SSE.
           </p>
         </section>
 
@@ -145,10 +145,10 @@
         <section class="card">
           <div class="card-header">
             <div>
-              <h2>Live SignalR Alarm &amp; Heartbeat Push Feed</h2>
+              <h2>Live Rust <code>dxn-signalr-client</code> Alarm &amp; Heartbeat Push Feed</h2>
               <p class="small muted">
                 Includes SQLite <code>fired_alerts</code> history plus real-time <code>AlertFired</code> &amp;
-                <code>StatusHeartbeat</code> pushes.
+                <code>StatusHeartbeat</code> pushes streamed over SSE from Rust.
               </p>
             </div>
             <button id="btn-reload-history" class="btn btn-ghost" type="button">Reload SQLite History</button>
@@ -159,7 +159,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

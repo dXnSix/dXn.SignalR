@@ -22,7 +22,6 @@
   const btnReloadHistory = document.getElementById("btn-reload-history");
   const eventsFeed = document.getElementById("events-feed");
 
-  let connection = null;
   let activeChannel = "ops";
 
   function setStatus(state, label) {
@@ -91,9 +90,15 @@
       cancelBtn.className = "btn btn-danger";
       cancelBtn.textContent = "Cancel";
       cancelBtn.addEventListener("click", async () => {
-        if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-        await connection.invoke("CancelSchedule", s.id);
-        await refreshSnapshot();
+        const res = await fetch("/api/schedule/cancel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: s.id }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.snapshot) applySnapshot(data.snapshot);
+        }
       });
       tdAction.appendChild(cancelBtn);
 
@@ -102,7 +107,18 @@
     }
   }
 
+  function applySnapshot(data) {
+    if (!data || data.error) return;
+    statAlerts.textContent = String(data.counters?.alertsFired ?? 0);
+    statHeartbeats.textContent = String(data.counters?.heartbeatsFired ?? 0);
+    statSockets.textContent = String(data.activeSockets ?? 0);
+    renderSchedules(Array.isArray(data.schedules) ? data.schedules : []);
+  }
+
   function prependEventCard(kindClass, titleText, metaText, bodyText) {
+    if (eventsFeed.firstElementChild && eventsFeed.firstElementChild.classList.contains("muted")) {
+      eventsFeed.replaceChildren();
+    }
     const card = document.createElement("article");
     card.className = `event-card ${kindClass}`;
 
@@ -126,23 +142,7 @@
     eventsFeed.prepend(card);
   }
 
-  async function refreshSnapshot() {
-    try {
-      const res = await fetch("/schedules");
-      if (!res.ok) return;
-      const data = await res.json();
-      statAlerts.textContent = String(data.counters?.alertsFired ?? 0);
-      statHeartbeats.textContent = String(data.counters?.heartbeatsFired ?? 0);
-      statSockets.textContent = String(data.activeSockets ?? 0);
-      renderSchedules(Array.isArray(data.schedules) ? data.schedules : []);
-    } catch {
-      // ignore transient refresh failure
-    }
-  }
-
-  async function loadFiredHistory() {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    const rows = await connection.invoke("ListFiredAlerts", activeChannel);
+  function renderFiredHistory(rows) {
     eventsFeed.replaceChildren();
     if (!Array.isArray(rows) || rows.length === 0) {
       const empty = document.createElement("div");
@@ -161,38 +161,69 @@
     }
   }
 
+  async function refreshSnapshot() {
+    try {
+      const res = await fetch("/api/schedules");
+      if (!res.ok) return;
+      applySnapshot(await res.json());
+    } catch {
+      // ignore transient refresh failure
+    }
+  }
+
+  async function loadFiredHistory() {
+    try {
+      const res = await fetch("/api/history");
+      if (!res.ok) return;
+      const data = await res.json();
+      renderFiredHistory(data.firedAlerts ?? []);
+    } catch {
+      // ignore transient error
+    }
+  }
+
   async function subscribeChannel(channel) {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
     activeChannel = channel.trim() || "ops";
     inputChannel.value = activeChannel;
     statChannel.textContent = activeChannel;
-    await connection.invoke("Subscribe", activeChannel);
-    await loadFiredHistory();
-    await refreshSnapshot();
+    const res = await fetch("/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: activeChannel }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      renderFiredHistory(data.firedAlerts ?? []);
+      if (data.snapshot) applySnapshot(data.snapshot);
+    }
   }
 
-  async function connectHub() {
-    if (connection) {
-      try {
-        await connection.stop();
-      } catch {
-        // ignore
-      }
+  async function loadInitialState() {
+    setStatus("connecting", "Loading Rust Client State…");
+    try {
+      const res = await fetch("/api/state");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      activeChannel = data.activeChannel || "ops";
+      inputChannel.value = activeChannel;
+      statChannel.textContent = activeChannel;
+      setStatus(
+        data.connected ? "connected" : "disconnected",
+        data.connected ? "Connected (Rust dxn-signalr-client)" : "Disconnected",
+      );
+      if (data.snapshot) applySnapshot(data.snapshot);
+      renderFiredHistory(data.firedAlerts ?? []);
+    } catch (err) {
+      setStatus("disconnected", `Error: ${err.message}`);
     }
+  }
 
-    setStatus("connecting", "Connecting…");
-    connection = new signalR.HubConnectionBuilder()
-      .withUrl("/alerts", {
-        transport: signalR.HttpTransportType.WebSockets,
-      })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Warning)
-      .build();
-
-    connection.on("AlertFired", (record) => {
-      if (eventsFeed.firstElementChild && eventsFeed.firstElementChild.classList.contains("muted")) {
-        eventsFeed.replaceChildren();
-      }
+  function startEventStream() {
+    const es = new EventSource("/events");
+    es.addEventListener("alert_fired", (ev) => {
+      const parsed = JSON.parse(ev.data);
+      const record = parsed.data;
+      if (!record) return;
       prependEventCard(
         record.kind === "scheduled" ? "event-scheduled" : "event-delayed",
         `LIVE AlertFired #${record.id} [${record.kind}] · #${record.channel}`,
@@ -201,34 +232,27 @@
       );
       refreshSnapshot();
     });
-
-    connection.on("StatusHeartbeat", (hb) => {
-      if (eventsFeed.firstElementChild && eventsFeed.firstElementChild.classList.contains("muted")) {
-        eventsFeed.replaceChildren();
-      }
+    es.addEventListener("status_heartbeat", (ev) => {
+      const parsed = JSON.parse(ev.data);
+      const hb = parsed.data;
+      if (!hb) return;
       prependEventCard(
         "event-heartbeat",
         `LIVE StatusHeartbeat #${hb.sequence} [cron ${hb.cron}] · #${hb.channel}`,
         `${new Date(hb.emittedAt).toLocaleTimeString()} · ${hb.activeSockets} socket(s)`,
-        `Recurring cron alarm '${hb.scheduleId}' woke AlertSchedulerActor and pushed heartbeat.`,
+        `Recurring cron alarm '${hb.scheduleId}' woke AlertSchedulerActor and pushed heartbeat to Rust client.`,
       );
       refreshSnapshot();
     });
-
-    connection.onreconnecting(() => setStatus("connecting", "Reconnecting…"));
-    connection.onreconnected(async () => {
-      setStatus("connected", "Connected (WebSocket)");
-      await subscribeChannel(activeChannel);
+    es.addEventListener("status", (ev) => {
+      const parsed = JSON.parse(ev.data);
+      const info = parsed.data;
+      if (info) {
+        setStatus(info.connected ? "connected" : "connecting", info.label || "Connected");
+      }
     });
-    connection.onclose(() => setStatus("disconnected", "Disconnected"));
-
-    try {
-      await connection.start();
-      setStatus("connected", "Connected (WebSocket)");
-      await subscribeChannel(activeChannel);
-    } catch (err) {
-      setStatus("disconnected", `Failed: ${err.message}`);
-    }
+    es.onerror = () => setStatus("connecting", "Reconnecting SSE…");
+    es.onopen = () => setStatus("connected", "Connected (Rust dxn-signalr-client)");
   }
 
   subscribeForm.addEventListener("submit", async (e) => {
@@ -250,31 +274,61 @@
 
   delayedForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    const msg = delayedMsg.value.trim() || "Delayed alert";
-    const sec = Math.max(2, Number(delayedSec.value || 3));
-    await connection.invoke("ScheduleDelayedAlert", activeChannel, msg, sec);
-    await refreshSnapshot();
+    const message = delayedMsg.value.trim() || "Delayed alert";
+    const delaySeconds = Math.max(2, Number(delayedSec.value || 3));
+    const res = await fetch("/api/schedule/delayed", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: activeChannel, message, delaySeconds }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.snapshot) applySnapshot(data.snapshot);
+    }
   });
 
   timestampForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    const msg = tsMsg.value.trim() || "Timestamp alert";
-    const sec = Math.max(2, Number(tsSec.value || 5));
-    await connection.invoke("ScheduleTimestampAlert", activeChannel, msg, sec);
-    await refreshSnapshot();
+    const message = tsMsg.value.trim() || "Timestamp alert";
+    const offsetSeconds = Math.max(2, Number(tsSec.value || 5));
+    const res = await fetch("/api/schedule/timestamp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: activeChannel, message, offsetSeconds }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.snapshot) applySnapshot(data.snapshot);
+    }
   });
 
   cronForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    const expr = cronExpr.value.trim() || "* * * * *";
-    await connection.invoke("EnsureCronHeartbeat", activeChannel, expr);
-    await refreshSnapshot();
+    const cron = cronExpr.value.trim() || "* * * * *";
+    const res = await fetch("/api/schedule/cron", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: activeChannel, cron }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.snapshot) applySnapshot(data.snapshot);
+    }
   });
 
-  btnReconnect.addEventListener("click", () => connectHub());
+  btnReconnect.addEventListener("click", async () => {
+    setStatus("connecting", "Reconnecting Rust Client…");
+    const res = await fetch("/api/reconnect", { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      setStatus("connected", "Connected (Rust dxn-signalr-client)");
+      renderFiredHistory(data.firedAlerts ?? []);
+      if (data.snapshot) applySnapshot(data.snapshot);
+    } else {
+      setStatus("disconnected", "Reconnect Failed");
+    }
+  });
+
   btnRefreshSchedules.addEventListener("click", () => refreshSnapshot());
   btnReloadHistory.addEventListener("click", () => loadFiredHistory());
   tsSec.addEventListener("input", updateTimestampPreview);
@@ -282,6 +336,6 @@
   setInterval(updateTimestampPreview, 1000);
   setInterval(refreshSnapshot, 3000);
   updateTimestampPreview();
-  refreshSnapshot();
-  connectHub();
+  loadInitialState();
+  startEventStream();
 })();

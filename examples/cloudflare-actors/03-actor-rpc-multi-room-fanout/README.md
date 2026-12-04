@@ -1,15 +1,11 @@
 # 03 — `@cloudflare/actors` Inter-Actor RPC Multi-Room Fan-Out
 
-Full-stack interactive multi-room console built with `@cloudflare/actors` inter-actor RPC (`Actor.get(id)`), coordinating isolated per-room `RoomActor` Durable Object instances with a global `DirectoryActor` for multi-room presence, parallel cross-room SignalR broadcasts, direct room-to-room whispers, a live browser console, and always-running Rust `dxn-signalr-client` peers.
+Full-stack interactive multi-room console pairing a pure Cloudflare `@cloudflare/actors` backend (`RoomActor` + `DirectoryActor` coordinating via typed `Actor.get(id)` RPC) with a client-hosted Multi-Room Presence & Broadcast Console driven directly by Rust `dxn-signalr-client`.
 
-## What this example demonstrates
+## Architecture
 
-- **Interactive Multi-Room Presence & Broadcast Console (`GET /`)**: switch between isolated `RoomActor` Durable Objects (`/rooms/<roomId>`), inspect the live `DirectoryActor` global presence table, trigger parallel global broadcasts, and send direct cross-room whispers (zero CDN dependencies).
-- **Per-room Durable Object partitioning** via `RoomActor.nameFromRequest` mapping `/rooms/<roomId>` to dedicated `RoomActor` instances (`alpha`, `beta`, `gamma`, `lobby`, or custom).
-- **Actor-to-Actor RPC (`DirectoryActor.get("global")`)** updating and querying SQLite-backed presence across rooms.
-- **Parallel cross-room SignalR fan-out** from `DirectoryActor.broadcastGlobalAnnouncement` calling `RoomActor.get(roomId).deliverCrossRoomAnnouncement(...)` across every active room.
-- **Direct peer-to-peer Actor RPC** from one `RoomActor` to `RoomActor.get(targetRoom).deliverRoomWhisper(...)`.
-- **Always-running Rust `dxn-signalr-client` peers** staying **`Running`** in Aspire (`alice` in `/rooms/alpha` and `bob` in `/rooms/beta`) after initial verification — automatically replying via direct cross-room `WhisperRoom` RPC whenever you broadcast globally or whisper `alpha` or `beta` (pass `--once` to exit after verification).
+- **`actor-multi-room-rpc` (Pure Cloudflare Actor Backend):** Runs `wrangler dev --local` with no static assets. `GET /` returns a `200 OK` JSON discovery document (`/rooms/{room}`, `/directory`, `/health`), while each `/rooms/<roomId>` maps to an isolated `RoomActor` Durable Object coordinating with `DirectoryActor.get("global")` and sibling `RoomActor.get(targetRoom)` instances.
+- **`client-driver` (Rust `dxn-signalr-client` + Interactive Console UI):** Verifies multi-room presence, parallel global fan-out, and direct room-to-room whispers with `alice` (`/rooms/alpha`) and `bob` (`/rooms/beta`), then stays **`Running (Healthy)`** keeping `alice` and `bob` alive as auto-replying peers AND hosting the interactive console UI backed by a third switchable Rust `dxn-signalr-client` (`rust-console` in `/rooms/gamma`) on its own Aspire HTTP endpoint (`GET /`, `/api/state`, `/api/directory`, `/events` SSE, `/api/connect`, `/api/announce`, `/api/whisper`). Pass `--once` to run headless verification and exit.
 
 ## Run with Aspire
 
@@ -20,12 +16,12 @@ aspire run
 
 ## Interactive Workflows to Try
 
-Open the `actor-multi-room-rpc` endpoint URL from the Aspire Dashboard in your browser:
+Click the **`client-driver`** endpoint URL in the Aspire Dashboard to open the Multi-Room RPC Console:
 
-1. **Inspect `DirectoryActor` Presence:** View active `RoomActor` instances (`alpha`, `beta`, `gamma`) and live socket counts.
-2. **Switch `RoomActor` Instances:** Click **Switch** in the directory table or pick a room chip (`alpha`, `beta`, `gamma`, `lobby`) to reconnect to a separate Durable Object instance and invoke `Identify`.
-3. **Fire Parallel Global Announcements:** Submit an announcement in **Parallel Global Broadcast** to see `roomsReached` and `socketsDelivered` from `DirectoryActor`, plus a live cross-room whisper acknowledgment from Rust peer `bob` in `/rooms/beta`.
-4. **Send Direct Cross-Room Whispers:** Whisper `alpha` (handled by live Rust peer `alice`) or `beta` (handled by `bob`) and watch their direct peer-to-peer `RoomActor.get(...)` RPC replies arrive in your stream.
+1. **Inspect `DirectoryActor` Presence:** View active `RoomActor` instances (`alpha`, `beta`, `gamma`) and live socket counts queried through Rust `dxn-signalr-client`.
+2. **Switch `RoomActor` Instances:** Click **Switch** in the directory table or pick a room chip (`alpha`, `beta`, `gamma`, `lobby`) to reconnect the console's Rust `dxn-signalr-client` to a separate Durable Object instance and invoke `Identify`.
+3. **Fire Parallel Global Announcements:** Submit an announcement in **Parallel Global Broadcast** (`POST /api/announce` → `AnnounceGlobally`) to see `roomsReached` and `socketsDelivered`, plus a live cross-room whisper acknowledgment from Rust peer `bob` in `/rooms/beta` pushed over SSE.
+4. **Send Direct Cross-Room Whispers:** Whisper `alpha` (handled by live Rust peer `alice`) or `beta` (handled by `bob`) via `POST /api/whisper` (`WhisperRoom`) and watch their direct peer-to-peer `RoomActor.get(...)` RPC replies arrive in real time.
 
 ## Manual checks
 

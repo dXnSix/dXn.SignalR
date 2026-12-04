@@ -4,19 +4,23 @@ Four self-contained, Aspire-orchestrated full-stack interactive examples showing
 Cloudflare's TypeScript **`@cloudflare/actors`** framework with **`dxn-signalr-client`** and
 **`dxn-signalr-cloudflare`**.
 
-Every example allocates dynamic local ports through .NET Aspire (`aspire run`), stages a
-zero-CDN dark-mode interactive browser frontend (`web/` + local `/vendor/signalr.min.js`, plus
-`/vendor/signalr-protocol-msgpack.min.js` in Example 04) into `artifacts-temp/web-assets/`, boots
-`wrangler dev --local --assets ...` against isolated persistence under
-`artifacts-temp/wrangler-examples/`, and keeps a live Rust `dxn-signalr-client` companion
-**`Running`** (green in Aspire Dashboard) participating alongside your browser UI.
+Every example maintains a clean separation in the Aspire Dashboard:
 
-| # | Directory | Interactive Web App (`GET /`) | Key `@cloudflare/actors` & SignalR features |
+- **Cloudflare Worker backend(s)** (`actor-*`, plus `rust-signalr-do` in Example 04) run pure
+  `wrangler dev --local` with zero static-asset bundling; `GET /` returns a `200 OK` JSON discovery
+  document describing the Actor/DO endpoints.
+- **Rust `client-driver` app** connects live `dxn-signalr-client` session(s) to the Worker backend,
+  runs startup verification, and stays **`Running (Healthy)`** on its own clickable
+  `http://localhost:<port>` endpoint in Aspire Dashboard hosting a zero-CDN dark-mode interactive
+  web UI (`GET /`, `/api/state`, `/events` SSE, and `POST /api/*` actions executed directly by Rust
+  `dxn-signalr-client`). All four clients also support `--once` for headless one-shot verification.
+
+| # | Directory | Client-Hosted Interactive UI (`client-driver`) | Key `@cloudflare/actors` & SignalR features |
 |---|---|---|---|
-| 01 | [01-actor-chat-hub](../../examples/cloudflare-actors/01-actor-chat-hub/README.md) | Chat & `@Persist` Inspector | `Actor`, `handler`, `@Persist`, SQLite migrations, WebSocket hibernation, zero-wake JSON ping auto-response, live Rust peers (`alice` & `bob`) |
-| 02 | [02-actor-scheduled-alerts-alarms](../../examples/cloudflare-actors/02-actor-scheduled-alerts-alarms/README.md) | Multi-Alarm Scheduler UI | `this.alarms.schedule` (delay seconds, `Date` timestamp, 5-field cron), live `getSchedules()` table, `cancelSchedule`, SQLite history, live Rust subscriber |
-| 03 | [03-actor-rpc-multi-room-fanout](../../examples/cloudflare-actors/03-actor-rpc-multi-room-fanout/README.md) | Multi-Room RPC Presence & Broadcast Console | Per-room `RoomActor` + singleton `DirectoryActor`, `Actor.get(id)` RPC, parallel cross-room broadcasts, direct peer room whispers, live Rust peers in `alpha` & `beta` |
-| 04 | [04-actor-bridge-to-rust-signalr-do](../../examples/cloudflare-actors/04-actor-bridge-to-rust-signalr-do/README.md) | Hybrid TS Actor + Rust `SignalRHubDO` Order Console | `@cloudflare/actors` domain workflow Actor (`@Persist`, SQLite migrations, 2s follow-up alarms, order updates, `tryN`) pushing `HubControlCommand` into Rust `SignalRHubDO` with live browser JSON/MessagePack toggle & `/__dispatch` `403` probe |
+| 01 | [01-actor-chat-hub](../../examples/cloudflare-actors/01-actor-chat-hub/README.md) | Chat & `@Persist` Inspector | `Actor`, `handler`, `@Persist`, SQLite migrations, WebSocket hibernation, zero-wake JSON ping auto-response, live Rust UI client + second Rust peer (`bob`) |
+| 02 | [02-actor-scheduled-alerts-alarms](../../examples/cloudflare-actors/02-actor-scheduled-alerts-alarms/README.md) | Multi-Alarm Scheduler UI | `this.alarms.schedule` (delay seconds, `Date` timestamp, 5-field cron), live `getSchedules()` table, `cancelSchedule`, SQLite history, live Rust `AlertFired`/`StatusHeartbeat` SSE stream |
+| 03 | [03-actor-rpc-multi-room-fanout](../../examples/cloudflare-actors/03-actor-rpc-multi-room-fanout/README.md) | Multi-Room RPC Presence & Broadcast Console | Per-room `RoomActor` + singleton `DirectoryActor`, `Actor.get(id)` RPC, parallel cross-room broadcasts, direct peer room whispers, switchable Rust console + autonomous Rust peers (`alice` in `alpha`, `bob` in `beta`) |
+| 04 | [04-actor-bridge-to-rust-signalr-do](../../examples/cloudflare-actors/04-actor-bridge-to-rust-signalr-do/README.md) | Hybrid TS Actor + Rust `SignalRHubDO` Order Console | `@cloudflare/actors` domain workflow Actor (`@Persist`, SQLite migrations, 2s follow-up alarms, order updates, `tryN`) pushing `HubControlCommand` into Rust `SignalRHubDO`, driven by dual-protocol (JSON + MessagePack) Rust `dxn-signalr-client` with live `/__dispatch` `403` probe |
 
 ---
 
@@ -48,7 +52,7 @@ into `dxn-signalr-cloudflare`.
 3. **.NET 10 SDK** and the **Aspire CLI** (`aspire --version`).
 4. No global `wrangler`, CDN access, or `worker-build` installation is required:
    - Each example installs `wrangler` locally in `actor/node_modules/` via `pnpm install --prefer-offline --no-lockfile`.
-   - Each `AppHost.cs` stages `web/` plus local `/vendor/signalr.min.js` (and `/vendor/signalr-protocol-msgpack.min.js` in Example 04) from `tools-node/node_modules/@microsoft/` into `artifacts-temp/web-assets/<example>/` and passes `--assets` to `wrangler dev`.
+   - Each Rust `client-driver` serves its own `web/` UI (`index.html`, `style.css`, `app.js`) using pure `fetch('/api/...')` + `EventSource('/events')` with zero JavaScript SignalR SDK dependencies.
    - Example 04 automatically provisions `worker-build` into `artifacts-temp/tools/worker-build/`.
 
 ---
@@ -68,8 +72,9 @@ aspire run
 ```
 
 1. Open the **Aspire Dashboard** URL printed in the terminal.
-2. Click the HTTP endpoint URL of the Actor Worker resource (`actor-chat-hub`, `actor-alert-scheduler`, `actor-multi-room-rpc`, or `actor-order-workflow`) to open the **interactive web frontend** at `GET /`.
-3. Watch both the Worker resource (`Running / Healthy`) and `client-driver` (`Running`) stay green while you interact from your browser. (All four Rust clients also support `--once` for CI/scripted one-shot verification.)
+2. Click the HTTP endpoint URL of the **`client-driver`** resource to open the **interactive web UI** powered directly by Rust `dxn-signalr-client`.
+3. Optionally click the Actor/DO Worker endpoint URL (`actor-chat-hub`, `actor-alert-scheduler`, `actor-multi-room-rpc`, `actor-order-workflow`, or `rust-signalr-do`) to inspect the pure JSON backend discovery document at `GET /`.
+4. Watch both the Worker resource(s) and `client-driver` stay **`Running (Healthy)`** while you interact. (All four Rust clients also support `--once` for CI/scripted one-shot verification.)
 
 ---
 
@@ -89,9 +94,9 @@ aspire run
 | Resource | Role |
 |---|---|
 | `actor-pnpm-install` | Runs `pnpm install --prefer-offline --no-lockfile` inside `actor/`. |
-| `actor-chat-hub` | Serves the interactive Chat & `@Persist` Inspector UI (`GET /`) and `ChatHubActor` (`/chat`, `/stats`, `/health`) via `wrangler dev --local --assets ...`. |
+| `actor-chat-hub` | Pure `ChatHubActor` backend (`GET /` JSON discovery, `/chat` SignalR WS, `/stats`, `/health`) via `wrangler dev --local`. |
 | `client-build` | Builds `client/Cargo.toml` into shared `artifacts-temp/examples-target`. |
-| `client-driver` | Runs initial verification and stays **`Running`** as live Rust peers `alice` & `bob` in `#general`, greeting browser users and replying to chat messages (`stats` / `echo` triggers live RPC replies). |
+| `client-driver` | Runs startup verification and stays **`Running (Healthy)`** on its own `http://localhost:<port>` endpoint serving the interactive Chat & `@Persist` Inspector UI driven by Rust `dxn-signalr-client` alongside live second Rust peer `bob`. |
 
 ### Interactive workflows & implementation highlights
 
@@ -100,13 +105,12 @@ aspire run
   (`{"type":6}\x1e`). It also registers `ctx.setWebSocketAutoResponse(...)` in the constructor so
   pings are answered at the Cloudflare edge without waking the Durable Object even on the first
   connection.
-- **`@Persist` & SQLite Inspector:** The browser UI displays live `@Persist` counters
-  (`totalMessages`, `totalConnections`), `activeSockets`, persisted `chat_messages` count, and
-  active `room_memberships` from `GET /stats`. Reloading the page demonstrates state surviving
-  hibernation.
-- **Interactive Rust peers:** Join `#general` from the browser to see `alice` greet you and `bob`
-  reply to your messages (mention `stats` or `echo` to trigger live `GetStats` / `Echo` RPC calls
-  from Rust).
+- **Client-hosted `@Persist` & SQLite Inspector:** Open the **`client-driver`** URL in Aspire to
+  view `@Persist` counters (`totalMessages`, `totalConnections`), `activeSockets`, persisted
+  `chat_messages` count, and active `room_memberships`. Every chat message, room switch, and `Echo`
+  probe executes directly over Rust `dxn-signalr-client` and streams live events via SSE (`/events`).
+- **Live second Rust peer (`bob`):** Send messages in `#general` (or mention `stats` / `echo`) to
+  trigger live `GetStats` / `Echo` RPC replies from the second connected Rust `dxn-signalr-client`.
 - **SignalR JSON v1 wire protocol:** `actor/src/signalr.ts` handles `POST /chat/negotiate`,
   `{"protocol":"json","version":1}\x1e` handshake verification, `0x1e` record splitting,
   case-insensitive hub invocation dispatch, and `Invocation`/`Completion` encoding while preserving
@@ -126,7 +130,7 @@ aspire run
 [bob] ReceiveMessage verified -> id=1, room='general', sender='alice', body='Hello from Rust dxn-signalr-client over @cloudflare/actors!'
 [client] @Persist stats verified -> actor='default', totalMessages=1, totalConnections=2, activeSockets=2
 [client] PASS: 01-actor-chat-hub initial verification succeeded.
-[client] staying connected as live Rust peers ('alice' & 'bob') in room 'general' — open http://localhost:<port> in your browser to chat! (Ctrl+C to stop)
+[client] interactive Rust dxn-signalr-client UI listening at http://127.0.0.1:<client-port> (backend: http://localhost:<actor-port>/chat)
 ```
 
 ---
@@ -147,9 +151,9 @@ aspire run
 | Resource | Role |
 |---|---|
 | `actor-pnpm-install` | Installs `@cloudflare/actors` and `wrangler` in `actor/`. |
-| `actor-alert-scheduler` | Serves the Multi-Alarm Scheduler UI (`GET /`) and `AlertSchedulerActor` (`/alerts`, `/schedules`, `/health`) via `wrangler dev --local --assets ...`. |
+| `actor-alert-scheduler` | Pure `AlertSchedulerActor` backend (`GET /` JSON discovery, `/alerts` SignalR WS, `/schedules`, `/health`) via `wrangler dev --local`. |
 | `client-build` | Compiles `cf-actor-alerts-client`. |
-| `client-driver` | Runs initial verification across all 3 alarm modes, then stays **`Running`** subscribed to `ops` and logging live browser-scheduled `AlertFired` & `StatusHeartbeat` pushes. |
+| `client-driver` | Verifies all 3 alarm modes, then stays **`Running (Healthy)`** on its own `http://localhost:<port>` endpoint hosting the interactive Multi-Alarm Scheduler UI backed by Rust `dxn-signalr-client` and SSE. |
 
 ### Interactive workflows & implementation highlights
 
@@ -179,12 +183,13 @@ await this.alarms.schedule("* * * * *", "onHeartbeatCron", {
 });
 ```
 
-- From the browser UI at `GET /`, schedule delayed alarms (seconds), `Date` timestamp alarms, or
-  5-field cron heartbeats (`* * * * *`, `*/2 * * * *`, `*/5 * * * *`).
+- Open the **`client-driver`** URL in Aspire to schedule delayed alarms (seconds), `Date` timestamp
+  alarms, or 5-field cron heartbeats (`* * * * *`, `*/2 * * * *`, `*/5 * * * *`) via Rust
+  `dxn-signalr-client`.
 - Inspect the live `this.alarms.getSchedules()` table with countdowns and cancel individual
-  schedules (`this.alarms.cancelSchedule(id)`).
-- Watch real-time `AlertFired` and `StatusHeartbeat` SignalR pushes arrive in both the browser feed
-  and the always-running Rust `client-driver` logs, backed by SQLite `fired_alerts` history.
+  schedules (`POST /api/schedule/cancel` → `CancelSchedule`).
+- Watch real-time `AlertFired` and `StatusHeartbeat` SignalR pushes arrive directly over SSE from
+  the Rust subscriber, alongside persisted SQLite `fired_alerts` history.
 
 ### Expected `client-driver` output
 
@@ -200,7 +205,7 @@ await this.alarms.schedule("* * * * *", "onHeartbeatCron", {
 [client] SQLite fired_alerts history verified (2 records persisted)
 [client] cancelled initial verification cron heartbeat '...'
 [client] PASS: 02-actor-scheduled-alerts-alarms initial verification succeeded.
-[client] staying connected as live Rust alert subscriber on channel 'ops' — open http://localhost:<port> to schedule delayed/Date/cron alarms! (Ctrl+C to stop)
+[client] interactive Multi-Alarm Scheduler UI listening at http://127.0.0.1:<client-port> (backend: http://localhost:<actor-port>/alerts)
 ```
 
 ---
@@ -221,9 +226,9 @@ aspire run
 | Resource | Role |
 |---|---|
 | `actor-pnpm-install` | Installs Node dependencies in `actor/`. |
-| `actor-multi-room-rpc` | Hosts the Multi-Room RPC Console (`GET /`), `RoomActor`, and `DirectoryActor` under one `wrangler dev --local --assets ...` instance. |
+| `actor-multi-room-rpc` | Pure `RoomActor` + `DirectoryActor` backend (`GET /` JSON discovery, `/rooms/{room}` SignalR WS, `/directory`, `/health`) via `wrangler dev --local`. |
 | `client-build` | Compiles `cf-actor-multi-room-client`. |
-| `client-driver` | Connects Alice (`/rooms/alpha`) and Bob (`/rooms/beta`), proves presence, global fan-out, and peer whispers, then stays **`Running`** replying via direct `WhisperRoom` RPC whenever the browser broadcasts or whispers `alpha`/`beta`. |
+| `client-driver` | Connects autonomous Rust peers `alice` (`/rooms/alpha`) and `bob` (`/rooms/beta`), verifies presence, global fan-out, and peer whispers, then stays **`Running (Healthy)`** on its own `http://localhost:<port>` endpoint hosting the Multi-Room RPC Console backed by a switchable Rust `dxn-signalr-client` (`rust-console`). |
 
 ### Interactive workflows & implementation highlights
 
@@ -238,10 +243,10 @@ aspire run
   - `RoomActor` sends direct room-to-room messages via
     `await RoomActor.get(targetRoom).deliverRoomWhisper(...)` without hopping through a central
     coordinator.
-- **Browser console workflows:** Switch rooms from the sidebar or live `DirectoryActor` table, fire
-  parallel global broadcasts (`AnnounceGlobally`) and see exact `roomsReached` / `socketsDelivered`
-  counts, or whisper `alpha` / `beta` directly and watch the live Rust peers reply back across
-  Durable Object boundaries.
+- **Client-hosted console workflows:** Open the **`client-driver`** URL in Aspire to switch the
+  console's Rust `dxn-signalr-client` between `RoomActor` Durable Objects, trigger parallel global
+  broadcasts (`AnnounceGlobally`), or whisper `alpha` / `beta` directly and watch `alice` and `bob`
+  reply back across Durable Object boundaries via SSE.
 - **Binding invariant:** Every Actor class used with `Actor.get(id)` declares a matching binding
   `name`, `class_name`, and `new_sqlite_classes` entry in `actor/wrangler.toml`:
 
@@ -271,7 +276,7 @@ aspire run
 [bob] GlobalAnnouncement received from 'alpha' by 'alice' at ...: Cluster maintenance complete across all rooms
 [alice] RoomWhisper received from 'beta' -> 'alpha' by 'bob' at ...: Direct Actor.get("alpha") RPC whisper from beta!
 [client] PASS: 03-actor-rpc-multi-room-fanout initial verification succeeded.
-[client] staying connected as live Rust peers: Alice in '/rooms/alpha' & Bob in '/rooms/beta' — open http://localhost:<port> to test cross-room RPC! (Ctrl+C to stop)
+[client] interactive Multi-Room RPC Console UI listening at http://127.0.0.1:<client-port> (backend: http://localhost:<actor-port>/rooms/{room})
 ```
 
 ---
@@ -294,40 +299,37 @@ aspire run
 | `worker-build-cli` | Reuses or installs `worker-build 0.9.0` under `artifacts-temp/tools/worker-build/`. |
 | `rust-do-build` | Compiles `rust-do/` (`wasm32-unknown-unknown`) via `worker-build --release`. |
 | `actor-pnpm-install` | Installs `@cloudflare/actors` and `wrangler` in `actor/`. |
-| `rust-signalr-do` | Runs the Rust `dxn-signalr-cloudflare` (`SignalRHubDO`) Worker on a dynamic port with `/health` check and generated `BRIDGE_TOKEN`. |
-| `actor-order-workflow` | Serves the interactive Hybrid Order Console (`GET /`, `/vendor/signalr.min.js`, `/vendor/signalr-protocol-msgpack.min.js`) and `OrderWorkflowActor` (`/orders`, `/orders/update`, `/api/config`, `/health`) with dynamic `--var RUST_SIGNALR_URL:<rust-do-url>` and matching `BRIDGE_TOKEN`. |
+| `rust-signalr-do` | Pure Rust `dxn-signalr-cloudflare` (`SignalRHubDO`) Worker (`GET /` JSON discovery, `/hubs/events`, `/health`, generated `BRIDGE_TOKEN`). |
+| `actor-order-workflow` | Pure TypeScript `@cloudflare/actors` (`OrderWorkflowActor`) Worker (`GET /` JSON discovery, `/orders`, `/orders/update`, `/health`, dynamic `--var RUST_SIGNALR_URL:<rust-do-url>` and matching `BRIDGE_TOKEN`). |
 | `client-build` | Compiles `cf-actor-bridge-client` with the `messagepack` feature enabled. |
-| `client-driver` | Runs dual-protocol (JSON + MessagePack) verification against both Workers, then stays **`Running`** logging every browser-submitted or updated order across both JSON and MessagePack subscribers. |
+| `client-driver` | Verifies dual-protocol (JSON + MessagePack) delivery against both Workers, then stays **`Running (Healthy)`** on its own `http://localhost:<port>` endpoint hosting the Hybrid Order Console driven by both live Rust `dxn-signalr-client` connections. |
 
 ### Architecture & data flow
 
 ```text
-  Browser UI (JSON <-> MessagePack toggle)    dxn-signalr-client (JSON + MessagePack)
-                      \                                  /
-                       v                                v
-                  [ rust-signalr-do: SignalRHubDO ]
-                    - /hubs/events/negotiate (0 DO wakes)
-                    - /hubs/events WebSocket hibernation (JSON + MessagePack)
-                    - POST /__dispatch publicly -> 403 Forbidden (CORS-readable probe)
-                    - POST /internal/bridge/dispatch (X-Bridge-Token)
-                                  ^
-                                  | HubControlCommand (send_group)
-                                  | via @cloudflare/actors tryN + isErrorRetryable
-                                  |
-                [ actor-order-workflow: OrderWorkflowActor ]
-                  - GET / (Interactive Order Console SPA) & GET /api/config
-                  - POST /orders & POST /orders/update -> SQLite orders + dispatch_audit
-                  - @Persist workflow metrics
-                  - alarms.schedule(2, "onOrderFollowUp", ...)
+                Browser UI (Pure fetch /api/* + EventSource /events)
+                                       |
+                                       v
+           [ client-driver: Dual-Protocol Rust dxn-signalr-client + Axum UI ]
+                    /                                        \
+  SignalR WS (JSON + MessagePack)                     REST proxy (/orders, /orders/update)
+                  v                                            v
+     [ rust-signalr-do: SignalRHubDO ]            [ actor-order-workflow: OrderWorkflowActor ]
+       - GET / -> JSON discovery                    - GET / -> JSON discovery
+       - /hubs/events/negotiate (0 DO wakes)        - POST /orders & /orders/update -> SQLite
+       - /hubs/events WS (JSON + MessagePack)       - @Persist workflow metrics
+       - POST /__dispatch publicly -> 403           - alarms.schedule(2, "onOrderFollowUp", ...)
+       - POST /internal/bridge/dispatch  <--------------- HubControlCommand (send_group)
+         (X-Bridge-Token)                                 via tryN + isErrorRetryable
 ```
 
 ### Interactive workflows
 
-Open the `actor-order-workflow` endpoint URL from the Aspire Dashboard:
+Click the **`client-driver`** endpoint URL in the Aspire Dashboard:
 
-1. **Toggle JSON vs MessagePack live:** Switch the wire protocol pill in the header to reconnect the browser client to `rust-signalr-do` using either JSON text frames or binary `MessagePackHubProtocol` frames.
-2. **Submit & update orders:** Create orders (`POST /orders`) to observe both the immediate `OrderEvent` and the 2-second alarm-driven `OrderFollowUp` (`status: "fulfilled"`), or update any order's status inline (`POST /orders/update`) and watch the live `dispatch_audit` table grow.
-3. **Verify security guard & RPC:** Click **PingHub RPC** to test the Rust DO over the active protocol, and click **Probe /__dispatch (403)** to verify public access to internal DO control routes is strictly blocked.
+1. **Inspect Dual-Protocol (JSON + MessagePack) Delivery:** Switch between **Both**, **JSON**, and **MessagePack** in the header — both Rust `dxn-signalr-client` sessions stay subscribed to `rust-signalr-do` over `/hubs/events` and stream decoded events over SSE (`/events`).
+2. **Submit & update orders:** Create orders (`POST /api/orders` → `OrderWorkflowActor`) to observe immediate `OrderEvent` and 2-second alarm-driven `OrderFollowUp` (`status: "fulfilled"`) frames arrive over both JSON and MessagePack, or update any order's status inline (`POST /api/orders/update`) and watch the live `dispatch_audit` table grow.
+3. **Verify security guard & RPC:** Click **PingHub RPC** to invoke `PingHub` over the selected Rust `dxn-signalr-client` protocol(s), and click **Probe /__dispatch (403)** to verify public access to internal DO control routes is strictly blocked (`403 Forbidden`).
 
 ### Wire compatibility (`HubControlCommand`)
 
@@ -396,7 +398,7 @@ directly without exposing any bridge route on the public internet.
 [client] alarm-driven OrderFollowUp received on JSON (...) and MessagePack (...) from 'cloudflare-actors-alarm'
 [actor] SQLite + @Persist verified -> actor='default', ordersCreated=1, dispatchesSent=2, followUpsFired=1, auditRows=2
 [client] PASS: 04-actor-bridge-to-rust-signalr-do initial verification succeeded.
-[client] staying connected as live dual-protocol (JSON + MessagePack) Rust subscribers on topic 'orders-eu' — open http://localhost:<port> to submit & update orders! (Ctrl+C to stop)
+[client] interactive Hybrid Order Console UI listening at http://127.0.0.1:<client-port> (actor: http://localhost:<actor-port>, rust-do: http://localhost:<rust-do-port>/hubs/events)
 ```
 
 ---

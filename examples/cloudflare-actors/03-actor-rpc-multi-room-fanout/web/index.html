@@ -10,10 +10,10 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge-cf">03 · @cloudflare/actors</span>
+        <span class="badge-cf">03 · @cloudflare/actors + Rust Client UI</span>
         <div>
           <h1>RoomActor &amp; DirectoryActor — Multi-Room RPC Console</h1>
-          <p class="subtitle"><code>Actor.get(id)</code> RPC · Isolated Per-Room DOs · Parallel Global Fan-Out &amp; Peer Whispers</p>
+          <p class="subtitle">Client-Hosted UI driven by Rust <code>dxn-signalr-client</code> ↔ <code>Actor.get(id)</code> RPC &amp; Isolated Per-Room DOs</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -25,11 +25,11 @@
     <main class="grid-layout">
       <aside class="sidebar">
         <section class="card">
-          <h2>Connect to a <code>RoomActor</code></h2>
+          <h2>Connect Rust Client to a <code>RoomActor</code></h2>
           <form id="connect-form" class="stack">
             <label class="field">
               <span>User Name (<code>Identify</code>)</span>
-              <input id="input-user" type="text" value="browser-ops" maxlength="40" required />
+              <input id="input-user" type="text" value="rust-console" maxlength="40" required />
             </label>
             <label class="field">
               <span>Target Room DO (<code>/rooms/&lt;id&gt;</code>)</span>
@@ -44,8 +44,8 @@
             <button class="btn btn-primary" type="submit">Switch Room &amp; Identify</button>
           </form>
           <p class="hint">
-            Each room maps to its own Durable Object via <code>RoomActor.nameFromRequest</code> and reports
-            presence to <code>DirectoryActor.get("global")</code>.
+            Switching rooms reconnects the live Rust <code>dxn-signalr-client</code> to the target
+            <code>RoomActor</code> Durable Object and reports presence to <code>DirectoryActor.get("global")</code>.
           </p>
         </section>
 
@@ -53,7 +53,7 @@
           <div class="card-header">
             <div>
               <h2><code>DirectoryActor</code> Presence</h2>
-              <p class="small muted">Live global room table via <code>GET /directory</code></p>
+              <p class="small muted">Live global room table via <code>ListDirectory</code></p>
             </div>
             <button id="btn-refresh-dir" class="btn btn-ghost" type="button">Refresh</button>
           </div>
@@ -74,7 +74,7 @@
             </table>
           </div>
           <p class="hint">
-            Live Rust <code>dxn-signalr-client</code> peers stay connected in <code>alpha</code> (<code>alice</code>)
+            Autonomous Rust <code>dxn-signalr-client</code> peers stay connected in <code>alpha</code> (<code>alice</code>)
             and <code>beta</code> (<code>bob</code>).
           </p>
         </section>
@@ -118,17 +118,17 @@
               </label>
               <button class="btn btn-secondary" type="submit">WhisperRoom (Direct RPC)</button>
             </form>
-            <div id="whisper-result" class="rpc-result muted">Send a whisper to alpha or beta to get a live Rust reply!</div>
+            <div id="whisper-result" class="rpc-result muted">Send a whisper to alpha or beta to get a live Rust peer reply!</div>
           </section>
         </div>
 
         <section class="card">
           <div class="card-header">
             <div>
-              <h2>Live Cross-Room SignalR Event Stream</h2>
+              <h2>Live Rust <code>dxn-signalr-client</code> Cross-Room Event Stream</h2>
               <p class="small muted">
-                Displays <code>GlobalAnnouncement</code> and <code>RoomWhisper</code> frames delivered to your active
-                <code>RoomActor</code>.
+                Displays <code>GlobalAnnouncement</code> and <code>RoomWhisper</code> frames delivered to the Rust client's active
+                <code>RoomActor</code>, streamed here via SSE.
               </p>
             </div>
             <button id="btn-clear-events" class="btn btn-ghost" type="button">Clear</button>
@@ -139,7 +139,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

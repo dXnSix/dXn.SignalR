@@ -1,14 +1,34 @@
-use std::time::Duration;
+use std::{
+    collections::VecDeque,
+    convert::Infallible,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
+use axum::{
+    extract::State,
+    http::{header, StatusCode},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
+    routing::{get, post},
+    Json, Router,
+};
 use dxn_signalr_client::{CallbackHandler, SignalRClient};
+use futures_util::stream::{self, Stream};
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
-    sync::mpsc,
+    net::{TcpListener, TcpStream},
+    sync::{broadcast, mpsc, Mutex},
 };
 
-#[derive(Debug, Clone, Deserialize)]
+const MAX_RECENT_EVENTS: usize = 100;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OrderEvent {
     order_id: String,
@@ -20,7 +40,7 @@ struct OrderEvent {
     emitted_at: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OrderFollowUp {
     order_id: String,
@@ -31,13 +51,20 @@ struct OrderFollowUp {
     emitted_at: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct CreateOrderBody<'a> {
-    order_id: &'a str,
-    customer: &'a str,
-    topic: &'a str,
+struct CreateOrderBody {
+    order_id: String,
+    customer: String,
+    topic: String,
     total_cents: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateOrderBody {
+    order_id: String,
+    status: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -65,10 +92,82 @@ struct OrdersSnapshot {
     dispatch_audit_count: i64,
 }
 
+#[derive(Debug, Clone)]
 struct ParsedEndpoint {
     secure: bool,
     host: String,
     port: u16,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "snake_case")]
+enum UiEvent {
+    OrderEvent {
+        protocol: String,
+        payload: OrderEvent,
+    },
+    OrderFollowUp {
+        protocol: String,
+        payload: OrderFollowUp,
+    },
+    Status {
+        connected: bool,
+        protocol: String,
+        topic: String,
+        label: String,
+    },
+}
+
+struct DualClients {
+    json: SignalRClient,
+    msgpack: SignalRClient,
+    unregister_fns: Vec<Box<dyn FnOnce() + Send>>,
+}
+
+impl DualClients {
+    fn shutdown(&mut self) {
+        for unregister in self.unregister_fns.drain(..) {
+            unregister();
+        }
+        self.json.disconnect();
+        self.msgpack.disconnect();
+    }
+}
+
+struct SessionState {
+    connected_json: bool,
+    connected_msgpack: bool,
+    active_protocol: String,
+    active_topic: String,
+    json_received_count: u64,
+    msgpack_received_count: u64,
+    recent_events: VecDeque<UiEvent>,
+}
+
+struct AppState {
+    rust_ep: ParsedEndpoint,
+    actor_ep: ParsedEndpoint,
+    rust_signalr_url: String,
+    actor_url: String,
+    web_root: PathBuf,
+    clients: Mutex<DualClients>,
+    session: Mutex<SessionState>,
+    events_tx: broadcast::Sender<UiEvent>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ProtocolPayload {
+    protocol: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct TopicPayload {
+    topic: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PingPayload {
+    protocol: Option<String>,
 }
 
 fn parse_endpoint(var_name: &str, raw: &str) -> Result<ParsedEndpoint, String> {
@@ -97,19 +196,23 @@ fn parse_endpoint(var_name: &str, raw: &str) -> Result<ParsedEndpoint, String> {
     Ok(ParsedEndpoint { secure, host, port })
 }
 
-fn decode_chunked_body(raw: &str) -> String {
-    let mut out = String::new();
+fn decode_chunked_bytes(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
     let mut rest = raw;
-    while let Some((size_line, after_size)) = rest.split_once("\r\n") {
-        let hex = size_line.split(';').next().unwrap_or(size_line).trim();
+    while let Some(pos) = rest.windows(2).position(|w| w == b"\r\n") {
+        let size_line = String::from_utf8_lossy(&rest[..pos]);
+        let hex = size_line.split(';').next().unwrap_or(&size_line).trim();
         let Ok(size) = usize::from_str_radix(hex, 16) else {
             break;
         };
+        let after_size = &rest[pos + 2..];
         if size == 0 || after_size.len() < size {
             break;
         }
-        out.push_str(&after_size[..size]);
-        rest = after_size[size..].strip_prefix("\r\n").unwrap_or("");
+        out.extend_from_slice(&after_size[..size]);
+        rest = after_size[size..]
+            .strip_prefix(b"\r\n")
+            .unwrap_or(&after_size[size..]);
     }
     out
 }
@@ -119,8 +222,15 @@ async fn http_request(
     method: &str,
     path: &str,
     json_body: Option<&str>,
-) -> Result<(u16, String), Box<dyn std::error::Error>> {
-    let mut stream = TcpStream::connect((endpoint.host.as_str(), endpoint.port)).await?;
+) -> Result<(u16, String), String> {
+    let mut stream = TcpStream::connect((endpoint.host.as_str(), endpoint.port))
+        .await
+        .map_err(|e| {
+            format!(
+                "failed to connect to {}:{}: {e}",
+                endpoint.host, endpoint.port
+            )
+        })?;
     let body_bytes = json_body.unwrap_or("").as_bytes();
     let request = if json_body.is_some() {
         format!(
@@ -136,35 +246,51 @@ async fn http_request(
         )
     };
 
-    stream.write_all(request.as_bytes()).await?;
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|e| format!("failed to write HTTP request: {e}"))?;
     if !body_bytes.is_empty() {
-        stream.write_all(body_bytes).await?;
+        stream
+            .write_all(body_bytes)
+            .await
+            .map_err(|e| format!("failed to write HTTP body: {e}"))?;
     }
-    stream.flush().await?;
+    stream
+        .flush()
+        .await
+        .map_err(|e| format!("failed to flush HTTP request: {e}"))?;
 
     let mut raw_response = Vec::new();
-    stream.read_to_end(&mut raw_response).await?;
-    let text = String::from_utf8_lossy(&raw_response);
-    let (header_part, body_part) = text
-        .split_once("\r\n\r\n")
-        .ok_or("malformed HTTP response from local Worker")?;
+    stream
+        .read_to_end(&mut raw_response)
+        .await
+        .map_err(|e| format!("failed to read HTTP response: {e}"))?;
+
+    let split_pos = raw_response
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| "malformed HTTP response from local Worker".to_string())?;
+    let header_part = String::from_utf8_lossy(&raw_response[..split_pos]);
+    let body_bytes = &raw_response[split_pos + 4..];
+
     let status_code: u16 = header_part
         .lines()
         .next()
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|code| code.parse().ok())
-        .ok_or("missing HTTP status code")?;
+        .ok_or_else(|| "missing HTTP status code".to_string())?;
 
     let is_chunked = header_part
         .to_ascii_lowercase()
         .contains("transfer-encoding: chunked");
-    let body = if is_chunked {
-        decode_chunked_body(body_part)
+    let decoded = if is_chunked {
+        decode_chunked_bytes(body_bytes)
     } else {
-        body_part.to_string()
+        body_bytes.to_vec()
     };
 
-    Ok((status_code, body))
+    Ok((status_code, String::from_utf8_lossy(&decoded).into_owned()))
 }
 
 fn build_signalr_client(
@@ -182,6 +308,385 @@ fn build_signalr_client(
             c.with_messagepack_protocol();
         }
     })
+}
+
+async fn record_event(state: &AppState, event: UiEvent) {
+    {
+        let mut session = state.session.lock().await;
+        match &event {
+            UiEvent::OrderEvent { protocol, .. } | UiEvent::OrderFollowUp { protocol, .. } => {
+                if protocol == "json" {
+                    session.json_received_count += 1;
+                } else if protocol == "messagepack" {
+                    session.msgpack_received_count += 1;
+                }
+            }
+            UiEvent::Status { .. } => {}
+        }
+        if session.recent_events.len() >= MAX_RECENT_EVENTS {
+            session.recent_events.pop_front();
+        }
+        session.recent_events.push_back(event.clone());
+    }
+    let _ = state.events_tx.send(event);
+}
+
+async fn fetch_orders_json(actor_ep: &ParsedEndpoint) -> serde_json::Value {
+    match http_request(actor_ep, "GET", "/orders", None).await {
+        Ok((200, body)) => serde_json::from_str(&body)
+            .unwrap_or_else(|_| serde_json::json!({ "error": "invalid /orders JSON" })),
+        Ok((status, body)) => serde_json::json!({ "error": format!("HTTP {status}: {body}") }),
+        Err(err) => serde_json::json!({ "error": err }),
+    }
+}
+
+async fn serve_static_file(
+    web_root: &Path,
+    file_name: &str,
+    content_type: &'static str,
+) -> Response {
+    let path = web_root.join(file_name);
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => ([(header::CONTENT_TYPE, content_type)], bytes).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to read '{}': {err}", path.display()),
+        )
+            .into_response(),
+    }
+}
+
+async fn health_handler() -> &'static str {
+    "ok"
+}
+
+async fn index_handler(State(state): State<Arc<AppState>>) -> Response {
+    serve_static_file(&state.web_root, "index.html", "text/html; charset=utf-8").await
+}
+
+async fn style_handler(State(state): State<Arc<AppState>>) -> Response {
+    serve_static_file(&state.web_root, "style.css", "text/css; charset=utf-8").await
+}
+
+async fn script_handler(State(state): State<Arc<AppState>>) -> Response {
+    serve_static_file(
+        &state.web_root,
+        "app.js",
+        "application/javascript; charset=utf-8",
+    )
+    .await
+}
+
+async fn state_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let orders_snapshot = fetch_orders_json(&state.actor_ep).await;
+    let session = state.session.lock().await;
+    Json(serde_json::json!({
+        "connectedJson": session.connected_json,
+        "connectedMessagePack": session.connected_msgpack,
+        "activeProtocol": session.active_protocol,
+        "activeTopic": session.active_topic,
+        "jsonReceivedCount": session.json_received_count,
+        "msgpackReceivedCount": session.msgpack_received_count,
+        "rustSignalrUrl": state.rust_signalr_url,
+        "actorUrl": state.actor_url,
+        "ordersSnapshot": orders_snapshot,
+        "recentEvents": session.recent_events.iter().cloned().collect::<Vec<_>>(),
+    }))
+}
+
+async fn get_orders_handler(State(state): State<Arc<AppState>>) -> Response {
+    match http_request(&state.actor_ep, "GET", "/orders", None).await {
+        Ok((status, body)) => {
+            let code = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+            match serde_json::from_str::<serde_json::Value>(&body) {
+                Ok(val) => (code, Json(val)).into_response(),
+                Err(_) => (code, body).into_response(),
+            }
+        }
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn create_order_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<CreateOrderBody>,
+) -> Response {
+    let body_str = match serde_json::to_string(&payload) {
+        Ok(s) => s,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response();
+        }
+    };
+
+    match http_request(&state.actor_ep, "POST", "/orders", Some(&body_str)).await {
+        Ok((status, body)) => {
+            let code = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+            match serde_json::from_str::<serde_json::Value>(&body) {
+                Ok(val) => (code, Json(val)).into_response(),
+                Err(_) => (code, body).into_response(),
+            }
+        }
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn update_order_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<UpdateOrderBody>,
+) -> Response {
+    let body_str = match serde_json::to_string(&payload) {
+        Ok(s) => s,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response();
+        }
+    };
+
+    match http_request(&state.actor_ep, "POST", "/orders/update", Some(&body_str)).await {
+        Ok((status, body)) => {
+            let code = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+            match serde_json::from_str::<serde_json::Value>(&body) {
+                Ok(val) => (code, Json(val)).into_response(),
+                Err(_) => (code, body).into_response(),
+            }
+        }
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn join_topic_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<TopicPayload>,
+) -> Response {
+    let topic = if payload.topic.trim().is_empty() {
+        "orders-eu".to_string()
+    } else {
+        payload.topic.trim().to_string()
+    };
+
+    let (json_res, mp_res) = {
+        let mut clients = state.clients.lock().await;
+        let jr: Result<String, _> = clients
+            .json
+            .invoke_with_args("JoinTopic".to_string(), |args| {
+                args.argument(&topic);
+            })
+            .await;
+        let mr: Result<String, _> = clients
+            .msgpack
+            .invoke_with_args("JoinTopic".to_string(), |args| {
+                args.argument(&topic);
+            })
+            .await;
+        (jr, mr)
+    };
+
+    match (json_res, mp_res) {
+        (Ok(j_topic), Ok(m_topic)) => {
+            let active_protocol = {
+                let mut session = state.session.lock().await;
+                session.active_topic = topic.clone();
+                session.active_protocol.clone()
+            };
+            Json(serde_json::json!({
+                "topic": topic,
+                "jsonJoined": j_topic,
+                "messagepackJoined": m_topic,
+                "activeProtocol": active_protocol,
+            }))
+            .into_response()
+        }
+        (Err(err), _) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": format!("JSON JoinTopic failed: {err}") })),
+        )
+            .into_response(),
+        (_, Err(err)) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": format!("MessagePack JoinTopic failed: {err}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn protocol_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<ProtocolPayload>,
+) -> Response {
+    let normalized = match payload.protocol.to_ascii_lowercase().as_str() {
+        "json" => "json".to_string(),
+        "messagepack" | "msgpack" => "messagepack".to_string(),
+        "both" => "both".to_string(),
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": format!("Unsupported protocol '{other}'; expected 'json', 'messagepack', or 'both'")
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let topic = {
+        let mut session = state.session.lock().await;
+        session.active_protocol = normalized.clone();
+        session.active_topic.clone()
+    };
+
+    let label = match normalized.as_str() {
+        "json" => "Connected (Rust JSON + MsgPack · Viewing JSON)".to_string(),
+        "messagepack" => "Connected (Rust JSON + MsgPack · Viewing MessagePack)".to_string(),
+        _ => "Connected (Rust Dual JSON + MessagePack)".to_string(),
+    };
+
+    let _ = state.events_tx.send(UiEvent::Status {
+        connected: true,
+        protocol: normalized.clone(),
+        topic: topic.clone(),
+        label,
+    });
+
+    Json(serde_json::json!({
+        "activeProtocol": normalized,
+        "activeTopic": topic,
+    }))
+    .into_response()
+}
+
+async fn ping_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<PingPayload>,
+) -> Response {
+    let selected = payload.protocol.unwrap_or_else(|| "both".to_string());
+    let mode = selected.to_ascii_lowercase();
+    let started = Instant::now();
+
+    let mut clients = state.clients.lock().await;
+    match mode.as_str() {
+        "json" => match clients.json.invoke::<String>("PingHub".to_string()).await {
+            Ok(reply) => Json(serde_json::json!({
+                "protocol": "json",
+                "reply": reply,
+                "elapsedMs": started.elapsed().as_secs_f64() * 1000.0,
+            }))
+            .into_response(),
+            Err(err) => (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({ "error": format!("JSON PingHub failed: {err}") })),
+            )
+                .into_response(),
+        },
+        "messagepack" | "msgpack" => {
+            match clients.msgpack.invoke::<String>("PingHub".to_string()).await {
+                Ok(reply) => Json(serde_json::json!({
+                    "protocol": "messagepack",
+                    "reply": reply,
+                    "elapsedMs": started.elapsed().as_secs_f64() * 1000.0,
+                }))
+                .into_response(),
+                Err(err) => (
+                    StatusCode::BAD_GATEWAY,
+                    Json(serde_json::json!({ "error": format!("MessagePack PingHub failed: {err}") })),
+                )
+                    .into_response(),
+            }
+        }
+        _ => {
+            let j_res = clients.json.invoke::<String>("PingHub".to_string()).await;
+            let m_res = clients
+                .msgpack
+                .invoke::<String>("PingHub".to_string())
+                .await;
+            match (j_res, m_res) {
+                (Ok(jr), Ok(mr)) => Json(serde_json::json!({
+                    "protocol": "both",
+                    "reply": format!("JSON={jr} | MessagePack={mr}"),
+                    "jsonReply": jr,
+                    "messagepackReply": mr,
+                    "elapsedMs": started.elapsed().as_secs_f64() * 1000.0,
+                }))
+                .into_response(),
+                (Err(err), _) | (_, Err(err)) => (
+                    StatusCode::BAD_GATEWAY,
+                    Json(serde_json::json!({ "error": format!("PingHub failed: {err}") })),
+                )
+                    .into_response(),
+            }
+        }
+    }
+}
+
+async fn probe_dispatch_handler(State(state): State<Arc<AppState>>) -> Response {
+    match http_request(
+        &state.rust_ep,
+        "POST",
+        "/__dispatch",
+        Some(r#"{"cmd":"send_all","method":"Blocked","args":[]}"#),
+    )
+    .await
+    {
+        Ok((status, body)) => Json(serde_json::json!({
+            "target": format!("{}/__dispatch", state.rust_signalr_url),
+            "status": status,
+            "blocked": status == 403,
+            "body": body,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn events_handler(
+    State(state): State<Arc<AppState>>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let rx = state.events_tx.subscribe();
+    let stream = stream::unfold(rx, |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(evt) => {
+                    let event_name = match &evt {
+                        UiEvent::OrderEvent { .. } => "order_event",
+                        UiEvent::OrderFollowUp { .. } => "order_followup",
+                        UiEvent::Status { .. } => "status",
+                    };
+                    let data = serde_json::to_string(&evt).unwrap_or_else(|_| "{}".to_string());
+                    return Some((Ok(Event::default().event(event_name).data(data)), rx));
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("keep-alive"),
+    )
 }
 
 #[tokio::main]
@@ -265,9 +770,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 3. Submit an order to the `@cloudflare/actors` TypeScript Worker.
     let order_payload = serde_json::to_string(&CreateOrderBody {
-        order_id: "ORD-1001",
-        customer: "Ada Lovelace",
-        topic,
+        order_id: "ORD-1001".to_string(),
+        customer: "Ada Lovelace".to_string(),
+        topic: topic.to_string(),
         total_cents: 49_900,
     })?;
     let (create_status, create_body) =
@@ -356,63 +861,168 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("[client] PASS: 04-actor-bridge-to-rust-signalr-do initial verification succeeded.");
 
-    if !run_once {
-        println!(
-            "[client] staying connected as live dual-protocol (JSON + MessagePack) Rust subscribers on topic '{topic}' — open {actor_url} to submit & update orders! (Ctrl+C to stop)"
-        );
+    if run_once {
+        json_evt_sub.unregister();
+        mp_evt_sub.unregister();
+        json_fu_sub.unregister();
+        mp_fu_sub.unregister();
+        json_client.disconnect();
+        msgpack_client.disconnect();
+        println!("[client] disconnected cleanly.");
+        return Ok(());
+    }
 
+    let mut initial_events = VecDeque::with_capacity(MAX_RECENT_EVENTS);
+    initial_events.push_back(UiEvent::OrderEvent {
+        protocol: "json".to_string(),
+        payload: json_evt,
+    });
+    initial_events.push_back(UiEvent::OrderEvent {
+        protocol: "messagepack".to_string(),
+        payload: mp_evt,
+    });
+    initial_events.push_back(UiEvent::OrderFollowUp {
+        protocol: "json".to_string(),
+        payload: json_fu,
+    });
+    initial_events.push_back(UiEvent::OrderFollowUp {
+        protocol: "messagepack".to_string(),
+        payload: mp_fu,
+    });
+
+    let web_root = std::env::var("WEB_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("web"));
+    let client_port: u16 = std::env::var("CLIENT_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+
+    let (events_tx, _) = broadcast::channel::<UiEvent>(256);
+
+    let state = Arc::new(AppState {
+        rust_ep,
+        actor_ep,
+        rust_signalr_url: rust_signalr_url.clone(),
+        actor_url: actor_url.clone(),
+        web_root,
+        clients: Mutex::new(DualClients {
+            json: json_client,
+            msgpack: msgpack_client,
+            unregister_fns: vec![
+                Box::new(move || json_evt_sub.unregister()),
+                Box::new(move || mp_evt_sub.unregister()),
+                Box::new(move || json_fu_sub.unregister()),
+                Box::new(move || mp_fu_sub.unregister()),
+            ],
+        }),
+        session: Mutex::new(SessionState {
+            connected_json: true,
+            connected_msgpack: true,
+            active_protocol: "both".to_string(),
+            active_topic: topic.to_string(),
+            json_received_count: 2,
+            msgpack_received_count: 2,
+            recent_events: initial_events,
+        }),
+        events_tx,
+    });
+
+    let forward_state = Arc::clone(&state);
+    let forward_task = tokio::spawn(async move {
         let mut heartbeat = tokio::time::interval(Duration::from_secs(60));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let _ = heartbeat.tick().await;
 
         loop {
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {
-                    println!("[client] Ctrl+C received; disconnecting JSON and MessagePack subscribers...");
-                    break;
-                }
                 Some(evt) = json_evt_rx.recv() => {
                     println!(
                         "[rust/JSON] OrderEvent orderId='{}' customer='{}' status='{}' totalCents={} source='{}' at {}",
                         evt.order_id, evt.customer, evt.status, evt.total_cents, evt.source, evt.emitted_at
                     );
+                    record_event(&forward_state, UiEvent::OrderEvent {
+                        protocol: "json".to_string(),
+                        payload: evt,
+                    }).await;
                 }
                 Some(evt) = mp_evt_rx.recv() => {
                     println!(
                         "[rust/MsgPack] OrderEvent orderId='{}' customer='{}' status='{}' totalCents={} source='{}' at {}",
                         evt.order_id, evt.customer, evt.status, evt.total_cents, evt.source, evt.emitted_at
                     );
+                    record_event(&forward_state, UiEvent::OrderEvent {
+                        protocol: "messagepack".to_string(),
+                        payload: evt,
+                    }).await;
                 }
                 Some(fu) = json_fu_rx.recv() => {
                     println!(
                         "[rust/JSON] OrderFollowUp orderId='{}' customer='{}' status='{}' source='{}' at {}",
                         fu.order_id, fu.customer, fu.status, fu.source, fu.emitted_at
                     );
+                    record_event(&forward_state, UiEvent::OrderFollowUp {
+                        protocol: "json".to_string(),
+                        payload: fu,
+                    }).await;
                 }
                 Some(fu) = mp_fu_rx.recv() => {
                     println!(
                         "[rust/MsgPack] OrderFollowUp orderId='{}' customer='{}' status='{}' source='{}' at {}",
                         fu.order_id, fu.customer, fu.status, fu.source, fu.emitted_at
                     );
+                    record_event(&forward_state, UiEvent::OrderFollowUp {
+                        protocol: "messagepack".to_string(),
+                        payload: fu,
+                    }).await;
                 }
                 _ = heartbeat.tick() => {
-                    let j_ok = json_client.invoke::<String>("PingHub".to_string()).await.is_ok();
-                    let m_ok = msgpack_client.invoke::<String>("PingHub".to_string()).await.is_ok();
+                    let mut clients = forward_state.clients.lock().await;
+                    let j_ok = clients.json.invoke::<String>("PingHub".to_string()).await.is_ok();
+                    let m_ok = clients.msgpack.invoke::<String>("PingHub".to_string()).await.is_ok();
                     println!(
                         "[client] dual-protocol heartbeat -> JSON PingHub={j_ok}, MessagePack PingHub={m_ok}"
                     );
                 }
+                else => break,
             }
         }
-    }
+    });
 
-    json_evt_sub.unregister();
-    mp_evt_sub.unregister();
-    json_fu_sub.unregister();
-    mp_fu_sub.unregister();
-    json_client.disconnect();
-    msgpack_client.disconnect();
+    let app = Router::new()
+        .route("/health", get(health_handler))
+        .route("/", get(index_handler))
+        .route("/style.css", get(style_handler))
+        .route("/app.js", get(script_handler))
+        .route("/api/state", get(state_handler))
+        .route(
+            "/api/orders",
+            get(get_orders_handler).post(create_order_handler),
+        )
+        .route("/api/orders/update", post(update_order_handler))
+        .route("/api/topic", post(join_topic_handler))
+        .route("/api/protocol", post(protocol_handler))
+        .route("/api/ping", post(ping_handler))
+        .route("/api/probe-dispatch", post(probe_dispatch_handler))
+        .route("/events", get(events_handler))
+        .with_state(Arc::clone(&state));
 
+    let addr = SocketAddr::from(([127, 0, 0, 1], client_port));
+    let listener = TcpListener::bind(addr).await?;
+    let bound_addr = listener.local_addr()?;
+    println!(
+        "[client] interactive Hybrid Order Console UI listening at http://{bound_addr} (actor: {actor_url}, rust-do: {rust_signalr_url}/hubs/events)"
+    );
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+            println!("[client] Ctrl+C received; disconnecting JSON and MessagePack subscribers...");
+        })
+        .await?;
+
+    forward_task.abort();
+    state.clients.lock().await.shutdown();
     println!("[client] disconnected cleanly.");
     Ok(())
 }
