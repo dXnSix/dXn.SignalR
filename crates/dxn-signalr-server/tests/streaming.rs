@@ -1660,4 +1660,105 @@ pub mod hub_streaming {
         .unwrap_err();
         assert!(matches!(err, ServerError::InvalidArguments(_)));
     }
+
+    #[test]
+    fn dispatch_action_owned_registers_upload_streams_before_first_poll() {
+        block_on(async {
+            // Regression test for coalesced/consecutive upload frames arriving before a spawned
+            // invocation future is first polled (both concrete `Arc<DefaultHubDispatcher<_>>` and
+            // trait-object `Arc<dyn HubDispatcher>`, covering both `InvokeHub` and
+            // `StartServerStream` with upload streams).
+            let disp = Arc::new(make_streaming_dispatcher(HubOptions::new()));
+            let client = TestClient::new();
+
+            // 1. `InvokeHub` with `stream_ids`: construct the `'static` future via
+            //    `dispatch_action_owned` and do NOT poll it yet.
+            let inv_fut = disp.clone().dispatch_action_owned(
+                client.connection.clone(),
+                ServerAction::InvokeHub {
+                    invocation_id: Some("coalesced-1".into()),
+                    target: "Upload".into(),
+                    arguments: vec![],
+                    headers: Default::default(),
+                    stream_ids: vec!["up-coalesced".into()],
+                },
+            );
+
+            // Immediately push every item and complete the stream before `inv_fut` is ever polled.
+            for chunk in ["first", "-", "second", "-", "third"] {
+                disp.dispatch_action(
+                    client.connection.clone(),
+                    ServerAction::PushClientStreamItem {
+                        stream_id: "up-coalesced".into(),
+                        item: json_owned_payload(&chunk),
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            disp.dispatch_action(
+                client.connection.clone(),
+                ServerAction::CompleteClientStream {
+                    stream_id: "up-coalesced".into(),
+                    error: None,
+                },
+            )
+            .await
+            .unwrap();
+
+            // Now poll/await `inv_fut` for the very first time: 100% of items must be delivered.
+            inv_fut.await.unwrap();
+            let msgs = drain_json_frames(&client);
+            assert_eq!(msgs.len(), 1);
+            assert_eq!(msgs[0]["invocationId"], "coalesced-1");
+            assert_eq!(msgs[0]["result"], "first-second-third");
+
+            // 2. `StartServerStream` with upload `stream_ids` via `Arc<dyn HubDispatcher>`:
+            //    construct the `'static` future without polling it yet, push + complete first,
+            //    then await the server-stream future.
+            let dyn_disp: Arc<dyn HubDispatcher> = disp;
+            let bidi_fut = dyn_disp.clone().dispatch_action_owned(
+                client.connection.clone(),
+                ServerAction::StartServerStream {
+                    invocation_id: "bidi-coalesced".into(),
+                    target: "EchoStream".into(),
+                    arguments: vec![],
+                    headers: Default::default(),
+                    stream_ids: vec!["up-bidi".into()],
+                },
+            );
+
+            for item in ["alpha", "beta", "gamma"] {
+                dyn_disp
+                    .dispatch_action(
+                        client.connection.clone(),
+                        ServerAction::PushClientStreamItem {
+                            stream_id: "up-bidi".into(),
+                            item: json_owned_payload(&item),
+                        },
+                    )
+                    .await
+                    .unwrap();
+            }
+            dyn_disp
+                .dispatch_action(
+                    client.connection.clone(),
+                    ServerAction::CompleteClientStream {
+                        stream_id: "up-bidi".into(),
+                        error: None,
+                    },
+                )
+                .await
+                .unwrap();
+
+            bidi_fut.await.unwrap();
+            let bidi_msgs = drain_json_frames(&client);
+            assert_eq!(bidi_msgs.len(), 4);
+            assert_eq!(bidi_msgs[0]["item"], "echo:alpha");
+            assert_eq!(bidi_msgs[1]["item"], "echo:beta");
+            assert_eq!(bidi_msgs[2]["item"], "echo:gamma");
+            assert_eq!(bidi_msgs[3]["type"], 3);
+            assert_eq!(bidi_msgs[3]["invocationId"], "bidi-coalesced");
+        });
+    }
 }
