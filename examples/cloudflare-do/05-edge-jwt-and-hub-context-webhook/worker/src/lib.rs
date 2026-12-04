@@ -106,6 +106,16 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response
         return Response::error("Forbidden: internal dispatch endpoint", 403);
     }
 
+    if req.method() == Method::Get && path == "/" {
+        return Response::from_json(&serde_json::json!({
+            "example": "05-edge-jwt-and-hub-context-webhook",
+            "status": "ready",
+            "hub": "/hubs/orders",
+            "webhook": "/webhooks/order-event",
+            "health": "/health"
+        }));
+    }
+
     // 2. Health endpoint for Aspire and uptime probes.
     if req.method() == Method::Get && path == "/health" {
         return Response::ok("ok");

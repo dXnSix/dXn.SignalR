@@ -122,6 +122,22 @@ export class OrderWorkflowActor extends Actor<Env> {
   protected override async onRequest(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response(
+        JSON.stringify({
+          example: "04-actor-bridge-to-rust-signalr-do",
+          role: "actor-order-workflow",
+          status: "ready",
+          orders: "/orders",
+          health: "/health",
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json; charset=utf-8" },
+        },
+      );
+    }
+
     if (request.method === "GET" && url.pathname === "/health") {
       return new Response("ok", { status: 200 });
     }

@@ -14,7 +14,7 @@ string workerDir = Path.Combine(exampleDir, "worker");
 string clientManifest = Path.Combine(exampleDir, "client", "Cargo.toml");
 
 // 1. Upstream Rust Tokio SignalR Server (`upstream-server/`).
-string nativeTargetDir = Path.Combine(repoRoot, "artifacts-temp", "examples-cf-client-target");
+string nativeTargetDir = Path.Combine(repoRoot, "artifacts-temp", "examples-target");
 string upstreamBinary = Path.Combine(
   nativeTargetDir,
   "debug",
@@ -88,6 +88,7 @@ string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wrangler-examples"
 IResourceBuilder<ExecutableResource> worker = builder
   .AddExecutable("cf-do-signalr-bridge", "node", workerDir)
   .WithEnvironment("PATH", workerPath)
+  .WithEnvironment("CARGO_TARGET_DIR", cfTargetDir)
   .WithHttpEndpoint(name: "http")
   .WithHttpHealthCheck("/health", endpointName: "http")
   .WaitForCompletion(workerBuild)
@@ -122,15 +123,17 @@ string clientBinary = Path.Combine(
   "debug",
   OperatingSystem.IsWindows() ? "cf-do-06-bridge-client.exe" : "cf-do-06-bridge-client");
 
-IResourceBuilder<ExecutableResource> clientBuild = builder.AddExecutable(
-  "client-build",
-  "cargo",
-  repoRoot,
-  "build",
-  "--manifest-path",
-  clientManifest,
-  "--target-dir",
-  nativeTargetDir);
+IResourceBuilder<ExecutableResource> clientBuild = builder
+  .AddExecutable(
+    "client-build",
+    "cargo",
+    repoRoot,
+    "build",
+    "--manifest-path",
+    clientManifest,
+    "--target-dir",
+    nativeTargetDir)
+  .WaitForCompletion(upstreamBuild);
 
 builder
   .AddExecutable("signalr-client-demo", clientBinary, exampleDir)

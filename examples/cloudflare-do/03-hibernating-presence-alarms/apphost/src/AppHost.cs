@@ -56,6 +56,7 @@ string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wrangler-examples"
 IResourceBuilder<ExecutableResource> worker = builder
   .AddExecutable("cf-hibernating-presence", "node", workerDir)
   .WithEnvironment("PATH", workerPath)
+  .WithEnvironment("CARGO_TARGET_DIR", cfTargetDir)
   .WithHttpEndpoint(name: "http")
   .WithHttpHealthCheck("/health", endpointName: "http")
   .WaitForCompletion(workerBuild);
@@ -81,7 +82,7 @@ worker.WithArgs(context =>
   context.Args.Add(persistDir);
 });
 
-string clientTargetDir = Path.Combine(repoRoot, "artifacts-temp", "examples-cf-client-target");
+string clientTargetDir = Path.Combine(repoRoot, "artifacts-temp", "examples-target");
 string clientBinary = Path.Combine(
   clientTargetDir,
   "debug",

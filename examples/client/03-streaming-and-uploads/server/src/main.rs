@@ -461,6 +461,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = Router::new()
         .route(
+            "/",
+            get(|| async {
+                Json(serde_json::json!({
+                    "example": "03-streaming-and-uploads",
+                    "status": "ready",
+                    "hub": "/streaming",
+                    "health": "/health"
+                }))
+            }),
+        )
+        .route(
             "/health",
             get(|| async { Json(serde_json::json!({ "status": "ready", "hub": "/streaming" })) }),
         )

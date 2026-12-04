@@ -43,6 +43,16 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response
         return Response::error("Forbidden", 403);
     }
 
+    if req.method() == Method::Get && path == "/" {
+        return Response::from_json(&serde_json::json!({
+            "example": "04-actor-bridge-to-rust-signalr-do",
+            "role": "rust-signalr-do",
+            "status": "ready",
+            "hub": "/hubs/events",
+            "health": "/health"
+        }));
+    }
+
     // 2. Health endpoint for Aspire readiness checks.
     if req.method() == Method::Get && path == "/health" {
         return Response::ok("ok");

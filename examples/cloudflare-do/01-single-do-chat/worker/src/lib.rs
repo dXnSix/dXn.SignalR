@@ -118,6 +118,15 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return Response::error("Forbidden", 403);
     }
 
+    if req.method() == Method::Get && path == "/" {
+        return Response::from_json(&serde_json::json!({
+            "example": "01-single-do-chat",
+            "status": "ready",
+            "hub": "/hubs/chat",
+            "health": "/health"
+        }));
+    }
+
     if req.method() == Method::Get && path == "/health" {
         return Response::ok("ok");
     }

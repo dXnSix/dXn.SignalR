@@ -300,6 +300,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = Router::new()
         .route(
+            "/",
+            get(|| async {
+                Json(serde_json::json!({
+                    "example": "01-macro-chat-server",
+                    "status": "ready",
+                    "hub": "/hubs/chat",
+                    "health": "/health"
+                }))
+            }),
+        )
+        .route(
             "/health",
             get(|| async {
                 Json(serde_json::json!({ "status": "ready", "example": "01-macro-chat-server" }))

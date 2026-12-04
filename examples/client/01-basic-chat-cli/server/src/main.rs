@@ -212,6 +212,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let http_dispatcher = Arc::new(HttpConnectionDispatcher::new(manager));
     let app = Router::new()
         .route(
+            "/",
+            get(|| async {
+                Json(serde_json::json!({
+                    "example": "01-basic-chat-cli",
+                    "status": "ready",
+                    "hub": "/chat",
+                    "health": "/health"
+                }))
+            }),
+        )
+        .route(
             "/health",
             get(|| async { Json(serde_json::json!({ "status": "ready", "hub": "/chat" })) }),
         )

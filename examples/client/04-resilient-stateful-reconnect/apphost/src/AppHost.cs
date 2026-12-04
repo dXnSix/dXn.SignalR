@@ -21,15 +21,17 @@ IResourceBuilder<ExecutableResource> serverBuild = builder.AddExecutable(
   "--target-dir",
   sharedTargetDir);
 
-IResourceBuilder<ExecutableResource> clientBuild = builder.AddExecutable(
-  "resilient-client-build",
-  "cargo",
-  repositoryRoot,
-  "build",
-  "--manifest-path",
-  clientManifest,
-  "--target-dir",
-  sharedTargetDir);
+IResourceBuilder<ExecutableResource> clientBuild = builder
+  .AddExecutable(
+    "resilient-client-build",
+    "cargo",
+    repositoryRoot,
+    "build",
+    "--manifest-path",
+    clientManifest,
+    "--target-dir",
+    sharedTargetDir)
+  .WaitForCompletion(serverBuild);
 
 IResourceBuilder<ExecutableResource> server = builder
   .AddExecutable("resilient-server", serverExecutable, exampleDirectory)

@@ -12,7 +12,7 @@ immediately in the Aspire Dashboard.
 
 - **Rust 1.97+** (`rustup`, `cargo`)
 - **.NET 10 SDK** (`dotnet --version`)
-- **Aspire CLI** (`aspire --version`, matching `Aspire.AppHost.Sdk/13.5.3`)
+- **Aspire CLI** (`aspire --version`, matching `Aspire.Hosting.AppHost` `17.0.1`)
 
 ## Quick start (any example)
 

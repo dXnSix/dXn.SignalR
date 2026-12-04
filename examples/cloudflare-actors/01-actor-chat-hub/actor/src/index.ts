@@ -118,6 +118,21 @@ export class ChatHubActor extends Actor<Env> {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
     }
 
+    if (request.method === "GET" && url.pathname === "/") {
+      const headers = corsHeaders(request);
+      headers.set("Content-Type", "application/json; charset=utf-8");
+      return new Response(
+        JSON.stringify({
+          example: "01-actor-chat-hub",
+          status: "ready",
+          hub: "/chat",
+          stats: "/stats",
+          health: "/health",
+        }),
+        { status: 200, headers },
+      );
+    }
+
     if (request.method === "GET" && url.pathname === "/health") {
       return new Response("ok", { status: 200 });
     }

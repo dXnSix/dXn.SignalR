@@ -1,3 +1,4 @@
+using Aspire.Hosting.Dotnet;
 using Microsoft.Extensions.Configuration;
 using dXn.SignalR.AppHost;
 
@@ -12,9 +13,10 @@ TestCertificateFiles certificates = TestCertificates.Generate(
   ?? Path.Combine(repositoryRoot, "artifacts-temp", "tls", $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Environment.ProcessId}"));
 
 // The ASP.NET Core SignalR test service. Its launch profile is excluded so Aspire owns the ports.
-IResourceBuilder<ProjectResource> service = builder
-  .AddProject<Projects.dXn_SignalR_TestService>(
+IResourceBuilder<DotnetProjectResource> service = builder
+  .AddDotnetProject(
     "signalr-test-service",
+    Path.Combine(repositoryRoot, "dotnet", "dXn.SignalR.TestService", "dXn.SignalR.TestService.csproj"),
     options => options.ExcludeLaunchProfile = true)
   .WithHttpEndpoint(name: "http")
   .WithHttpsEndpoint(name: "https")
@@ -45,8 +47,9 @@ if(QuicSupport.IsSupported)
 // deny list.
 IResourceBuilder<ParameterResource> proxyPassword = builder.AddParameter("test-proxy-password", secret: true);
   builder
-    .AddProject<Projects.dXn_SignalR_TestProxy>(
+    .AddDotnetProject(
       "test-proxy",
+      Path.Combine(repositoryRoot, "dotnet", "dXn.SignalR.TestProxy", "dXn.SignalR.TestProxy.csproj"),
       options => options.ExcludeLaunchProfile = true)
     .WithHttpEndpoint(name: "http")
     .WithEnvironment("TestProxy__User", "dxn")
@@ -224,9 +227,10 @@ if(builder.Configuration.GetValue("Fixture:Enabled", true))
     .WaitForCompletion(fixtureBuild);
 
   // Serve the generated fixture and the host pages from their own origin, distinct from the hub's.
-  IResourceBuilder<ProjectResource> fixtureHost = builder
-    .AddProject<Projects.dXn_SignalR_FixtureHost>(
+  IResourceBuilder<DotnetProjectResource> fixtureHost = builder
+    .AddDotnetProject(
       "fixture-host",
+      Path.Combine(repositoryRoot, "dotnet", "dXn.SignalR.FixtureHost", "dXn.SignalR.FixtureHost.csproj"),
       options => options.ExcludeLaunchProfile = true)
     .WithHttpEndpoint(name: "http")
     .WithHttpHealthCheck("/health", endpointName: "http")

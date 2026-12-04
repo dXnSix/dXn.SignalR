@@ -8,9 +8,7 @@
         <IsTestProject>true</IsTestProject>
     </PropertyGroup>
     <ItemGroup>
-        <PackageReference Include="Aspire.Hosting.Testing" Version="13.5.3"/>
-        <!-- Aspire's StreamJsonRpc still asks for MessagePack 2.5.302 (GHSA-qhrr-8q5h-9q3h); 2.5.303 fixes it. -->
-        <PackageReference Include="MessagePack" Version="2.5.303"/>
+        <PackageReference Include="Aspire.Hosting.Testing" Version="17.0.1"/>
         <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.13"/>
         <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="10.0.13"/>
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1"/>

@@ -300,7 +300,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust with the browser target
         run: rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
       - uses: actions/cache@v6

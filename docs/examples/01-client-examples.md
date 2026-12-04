@@ -36,7 +36,7 @@ examples/client/<nn-name>/
 ├── aspire.config.json        # Points Aspire CLI at apphost/AppHost.csproj
 ├── README.md                 # Quick-start summary
 ├── apphost/
-│   ├── AppHost.csproj        # Aspire.AppHost.Sdk/13.5.3
+│   ├── AppHost.csproj        # Aspire.Hosting.AppHost 17.0.1
 │   └── src/AppHost.cs        # Dynamic endpoint & build graph wiring
 ├── server/                   # Companion Rust Tokio SignalR hub + GET /health
 └── client/                   # Runnable dxn-signalr-client demo (native bin or WASM cdylib)

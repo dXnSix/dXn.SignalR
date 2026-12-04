@@ -103,6 +103,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let http_dispatcher = Arc::new(HttpConnectionDispatcher::new(manager));
 
     let app = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                "{\"example\":\"06-do-signalr-client-bridge-upstream\",\"status\":\"ready\",\"hub\":\"/hubs/market\",\"health\":\"/health\"}"
+            }),
+        )
         .route("/health", get(|| async { "ok" }))
         .map_hub(
             "/hubs/market",

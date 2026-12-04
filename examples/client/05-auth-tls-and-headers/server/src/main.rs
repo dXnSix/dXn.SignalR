@@ -95,7 +95,7 @@ fn parse_query_param(query: Option<&str>, key: &str) -> Option<String> {
 
 async fn bearer_auth_middleware(mut req: Request, next: Next) -> Response {
     let path = req.uri().path();
-    if path == "/health" {
+    if path == "/" || path == "/health" {
         return next.run(req).await;
     }
 
@@ -254,6 +254,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let http_dispatcher = Arc::new(HttpConnectionDispatcher::new(manager));
 
     let signalr_router = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                Json(serde_json::json!({
+                    "example": "05-auth-tls-and-headers",
+                    "status": "ready",
+                    "hubs": ["/secure", "/direct"],
+                    "health": "/health"
+                }))
+            }),
+        )
         .route(
             "/health",
             get(|| async {

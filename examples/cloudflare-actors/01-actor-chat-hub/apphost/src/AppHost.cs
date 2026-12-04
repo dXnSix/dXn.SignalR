@@ -13,7 +13,8 @@ IResourceBuilder<ExecutableResource> actorInstall = builder.AddExecutable(
   pnpmCommand,
   actorDir,
   "install",
-  "--prefer-offline");
+  "--prefer-offline",
+  "--no-lockfile");
 
 IResourceBuilder<ExecutableResource> actorWorker = builder
   .AddExecutable("actor-chat-hub", "node", actorDir)

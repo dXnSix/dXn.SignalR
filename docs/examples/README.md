@@ -16,7 +16,7 @@ hardcoded ports.
 | Requirement | Needed by | Notes |
 |---|---|---|
 | Rust `1.97.0` (`rust-toolchain.toml`) | All 22 examples | `cargo` builds Rust servers, clients, and WASM workers into the shared `artifacts-temp/examples-target/` cache. |
-| .NET SDK `10.0.402` (`global.json`) + Aspire CLI `13.5.3` | All 22 examples | Install Aspire CLI once: `dotnet tool install --global Aspire.Cli --version 13.5.3`. |
+| .NET SDK `10.0.402` (`global.json`) + Aspire CLI `17.0.1` | All 22 examples | Install Aspire CLI once: `dotnet tool install --global Aspire.Cli --version 17.0.1`. |
 | `wasm32-unknown-unknown` target | Client `06`, Cloudflare DO `01`–`06`, Cloudflare Actors `04` | `rustup target add wasm32-unknown-unknown`. `wasm-bindgen-cli` and `worker-build` are provisioned automatically under `artifacts-temp/tools/`. |
 | Node 24 + `pnpm` | Cloudflare DO `01`–`06`, Cloudflare Actors `01`–`04` | Provides `wrangler dev --local` (via `tools-node/`) and TypeScript compilation for `@cloudflare/actors` workers. |
 

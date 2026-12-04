@@ -33,15 +33,17 @@ IResourceBuilder<ExecutableResource> serverBuild = builder.AddExecutable(
   "--target-dir",
   sharedTargetDir);
 
-IResourceBuilder<ExecutableResource> clientBuild = builder.AddExecutable(
-  "security-client-build",
-  "cargo",
-  repositoryRoot,
-  "build",
-  "--manifest-path",
-  clientManifest,
-  "--target-dir",
-  sharedTargetDir);
+IResourceBuilder<ExecutableResource> clientBuild = builder
+  .AddExecutable(
+    "security-client-build",
+    "cargo",
+    repositoryRoot,
+    "build",
+    "--manifest-path",
+    clientManifest,
+    "--target-dir",
+    sharedTargetDir)
+  .WaitForCompletion(serverBuild);
 
 // The HTTP endpoint serves Aspire's /health probe; the unproxied HTTPS endpoint binds our ephemeral
 // self-signed certificate directly so the Rust client verifies it against the generated custom CA.

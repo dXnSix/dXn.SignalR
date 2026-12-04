@@ -30,8 +30,10 @@ IResourceBuilder<ExecutableResource> workerBuildCli = File.Exists(workerBuildExe
     "--root",
     workerBuildRoot);
 
+string cfTargetDir = Path.Combine(repoRoot, "artifacts-temp", "examples-cf-target");
 IResourceBuilder<ExecutableResource> rustDoBuild = builder
   .AddExecutable("rust-do-build", workerBuildExe, rustDoDir, "--release")
+  .WithEnvironment("CARGO_TARGET_DIR", cfTargetDir)
   .WaitForCompletion(workerBuildCli);
 
 string pnpmCommand = OperatingSystem.IsWindows() ? "pnpm.cmd" : "pnpm";
@@ -40,7 +42,8 @@ IResourceBuilder<ExecutableResource> actorInstall = builder.AddExecutable(
   pnpmCommand,
   actorDir,
   "install",
-  "--prefer-offline");
+  "--prefer-offline",
+  "--no-lockfile");
 
 string existingPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
 string rustDoPath = string.IsNullOrEmpty(existingPath)
@@ -50,6 +53,7 @@ string rustDoPath = string.IsNullOrEmpty(existingPath)
 IResourceBuilder<ExecutableResource> rustSignalrDo = builder
   .AddExecutable("rust-signalr-do", "node", rustDoDir)
   .WithEnvironment("PATH", rustDoPath)
+  .WithEnvironment("CARGO_TARGET_DIR", cfTargetDir)
   .WithHttpEndpoint(name: "http")
   .WithHttpHealthCheck("/health", endpointName: "http")
   .WaitForCompletion(rustDoBuild)

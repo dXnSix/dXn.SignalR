@@ -46,7 +46,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust
         run: rustup toolchain install 1.97.0 --profile minimal
       - name: Install libmsquic for the HTTP/3 cells
@@ -100,7 +100,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust with the browser target
         run: rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
       - name: Install the pinned nightly for the threaded (atomics) fixture
@@ -152,7 +152,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust with the emulator target
         run: rustup toolchain install 1.97.0 --profile minimal --target x86_64-linux-android
       - name: Install libmsquic for the HTTP/3 cells
@@ -224,7 +224,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust with the emulator target
         run: rustup toolchain install 1.97.0 --profile minimal --target x86_64-linux-android
       - uses: actions/cache@v6
@@ -280,7 +280,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust with the simulator target
         run: rustup toolchain install 1.97.0 --profile minimal --target aarch64-apple-ios-sim
       - uses: actions/cache@v6
@@ -324,7 +324,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust
         run: rustup toolchain install 1.97.0 --profile minimal
       - uses: actions/cache@v6
@@ -366,7 +366,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust
         run: rustup toolchain install 1.97.0 --profile minimal
       - uses: actions/cache@v6
@@ -404,7 +404,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust with the emulator target
         run: rustup toolchain install 1.97.0 --profile minimal --target x86_64-linux-android
       - uses: actions/cache@v6
@@ -459,7 +459,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust with the simulator target
         run: rustup toolchain install 1.97.0 --profile minimal --target aarch64-apple-ios-sim
       - uses: actions/cache@v6
@@ -498,7 +498,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Aspire CLI
-        run: dotnet tool install --global Aspire.Cli --version 13.5.3
+        run: dotnet tool install --global Aspire.Cli --version 17.0.1
       - name: Install pinned Rust
         run: rustup toolchain install 1.97.0 --profile minimal
       - uses: actions/cache@v6
