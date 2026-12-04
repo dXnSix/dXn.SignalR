@@ -54,6 +54,7 @@ struct FixtureProbes {
     recorded: Mutex<HashMap<String, Vec<String>>>,
     client_results: Mutex<HashMap<String, i64>>,
     client_result_errors: Mutex<HashMap<String, String>>,
+    stream_outcomes: Mutex<HashMap<String, String>>,
 }
 
 impl FixtureProbes {
@@ -104,6 +105,22 @@ impl FixtureProbes {
             .remove(conn_id)
     }
 
+    fn set_stream_outcome(&self, conn_id: &str, outcome: String) {
+        self.stream_outcomes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(conn_id.to_string(), outcome);
+    }
+
+    fn stream_outcome(&self, conn_id: &str) -> String {
+        self.stream_outcomes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(conn_id)
+            .cloned()
+            .unwrap_or_else(|| "none".to_string())
+    }
+
     fn clear(&self) {
         self.recorded
             .lock()
@@ -114,6 +131,10 @@ impl FixtureProbes {
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
         self.client_result_errors
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.stream_outcomes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
@@ -242,6 +263,80 @@ fn build_fixture_descriptor() -> Arc<HubDescriptor> {
                     Ok(EncodedArg::from(n * 2))
                 });
                 Ok(Box::pin(mapped) as ServerStream)
+            })
+        }),
+    )
+    .with_upload_streams(1);
+
+    let observe_stream_desc = HubMethodDescriptor::unary(
+        "ObserveStream",
+        Vec::new(),
+        Arc::new(|ctx, _args, mut streams| {
+            Box::pin(async move {
+                let conn_id = ctx.context.connection_id().to_string();
+                let mut rx = streams.remove(0).into_inner();
+                let mut sum = 0i64;
+                while let Some(item) = rx.next().await {
+                    match item {
+                        Ok(payload) => {
+                            let n: i64 = payload
+                                .decode()
+                                .map_err(|e| ServerError::InvalidArguments(e.to_string()))?;
+                            sum += n;
+                        }
+                        Err(err) => {
+                            let msg = match &err {
+                                ServerError::Hub(ex) => ex.message.clone(),
+                                other => other.to_string(),
+                            };
+                            if let Some(probes) = ctx.services.get::<FixtureProbes>() {
+                                probes.set_stream_outcome(&conn_id, format!("error:{msg}"));
+                            }
+                            return Err(err);
+                        }
+                    }
+                }
+                if let Some(probes) = ctx.services.get::<FixtureProbes>() {
+                    probes.set_stream_outcome(&conn_id, format!("completed:{sum}"));
+                }
+                Ok(Some(EncodedArg::from(sum)))
+            })
+        }),
+    )
+    .with_upload_streams(1);
+
+    let observe_upload_desc = HubMethodDescriptor::server_stream(
+        "ObserveUpload",
+        Vec::new(),
+        Arc::new(|ctx, _args, mut streams| {
+            Box::pin(async move {
+                let conn_id = ctx.context.connection_id().to_string();
+                let probes = ctx.services.get::<FixtureProbes>();
+                let mut rx = streams.remove(0).into_inner();
+                worker::wasm_bindgen_futures::spawn_local(async move {
+                    let mut sum = 0i64;
+                    let outcome = loop {
+                        match rx.next().await {
+                            Some(Ok(payload)) => {
+                                if let Ok(n) = payload.decode::<i64>() {
+                                    sum += n;
+                                }
+                            }
+                            Some(Err(err)) => {
+                                let msg = match &err {
+                                    ServerError::Hub(ex) => ex.message.clone(),
+                                    other => other.to_string(),
+                                };
+                                break format!("error:{msg}");
+                            }
+                            None => break format!("completed:{sum}"),
+                        }
+                    };
+                    if let Some(probes) = probes {
+                        probes.set_stream_outcome(&conn_id, outcome);
+                    }
+                });
+                Ok(Box::pin(futures_util::stream::pending()) as ServerStream)
             })
         }),
     )
@@ -440,16 +535,20 @@ fn build_fixture_descriptor() -> Arc<HubDescriptor> {
         .method("SendToGroup", |ctx, args, _| {
             Box::pin(async move {
                 let group: String = args[0].decode()?;
-                let target_or_msg: String = args[1].decode()?;
                 if args.len() >= 3 {
+                    let target: String = args[1].decode()?;
                     ctx.clients
                         .group(group)
-                        .send_core(&target_or_msg, &args[2..])
+                        .send_core(&target, &args[2..])
                         .await?;
                 } else {
+                    let msg: String = args[1].decode()?;
                     ctx.clients
-                        .group(group)
-                        .send_core("GroupMessage", &[EncodedArg::from(target_or_msg)])
+                        .group(group.clone())
+                        .send_core(
+                            "ReceiveGroupMessage",
+                            &[EncodedArg::from(group), EncodedArg::from(msg)],
+                        )
                         .await?;
                 }
                 Ok(None)
@@ -464,7 +563,7 @@ fn build_fixture_descriptor() -> Arc<HubDescriptor> {
                 } else if let Some(msg) = args.first() {
                     ctx.clients
                         .all()
-                        .send_core("Broadcast", std::slice::from_ref(msg))
+                        .send_core("ReceiveBroadcast", std::slice::from_ref(msg))
                         .await?;
                 }
                 Ok(None)
@@ -720,6 +819,17 @@ fn build_fixture_descriptor() -> Arc<HubDescriptor> {
             })
         })
         .unwrap()
+        .method("StreamOutcome", |ctx, _args, _| {
+            Box::pin(async move {
+                let out = ctx
+                    .services
+                    .get::<FixtureProbes>()
+                    .map(|p| p.stream_outcome(ctx.context.connection_id()))
+                    .unwrap_or_else(|| "none".to_string());
+                Ok(Some(EncodedArg::from(out)))
+            })
+        })
+        .unwrap()
         .descriptor(sum_stream_desc)
         .unwrap()
         .descriptor(sum_channel_desc)
@@ -727,6 +837,10 @@ fn build_fixture_descriptor() -> Arc<HubDescriptor> {
         .descriptor(sum_with_offset_desc)
         .unwrap()
         .descriptor(double_stream_desc)
+        .unwrap()
+        .descriptor(observe_stream_desc)
+        .unwrap()
+        .descriptor(observe_upload_desc)
         .unwrap()
         .build();
 
@@ -790,6 +904,7 @@ struct HubContextBroadcastRequest {
     connection_id: Option<String>,
     target: Option<String>,
     method: Option<String>,
+    message: Option<serde_json::Value>,
     #[serde(default)]
     args: Vec<serde_json::Value>,
     #[serde(default)]
@@ -846,11 +961,15 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response
         let method = body
             .method
             .or(body.target)
-            .unwrap_or_else(|| "Broadcast".to_string());
+            .unwrap_or_else(|| "ReceiveBroadcast".to_string());
         let raw_args = if !body.arguments.is_empty() {
             body.arguments
-        } else {
+        } else if !body.args.is_empty() {
             body.args
+        } else if let Some(msg) = body.message {
+            vec![msg]
+        } else {
+            Vec::new()
         };
         let encoded_args: Vec<EncodedArg> = raw_args.into_iter().map(EncodedArg::Json).collect();
 
@@ -956,6 +1075,10 @@ impl DurableObject for SignalRHubDO {
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let url = req.url()?;
         let path = url.path();
+
+        if req.method() == Method::Get && path == "/health" {
+            return Response::ok("ok");
+        }
 
         if req.method() == Method::Post && path == "/__dispatch" {
             let cmd: HubControlCommand = req.json().await?;
@@ -1074,6 +1197,9 @@ impl DurableObject for SignalRCoordinatorDO {
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let url = req.url()?;
+        if req.method() == Method::Get && url.path() == "/health" {
+            return Response::ok("ok");
+        }
         if req.method() == Method::Post && url.path() == "/__reset" {
             self.core.clear_all().map_err(worker::Error::from)?;
             return Response::ok("ok");

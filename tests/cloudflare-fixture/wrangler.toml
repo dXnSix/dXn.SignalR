@@ -1,9 +1,7 @@
 name = "dxn-signalr-cloudflare-fixture"
+# Built ahead of time by `worker-build --release` (run by Aspire's `cf-fixture-build` step or manually).
 main = "build/worker/shim.mjs"
 compatibility_date = "2025-05-01"
-
-[build]
-command = "worker-build --release"
 
 [[durable_objects.bindings]]
 name = "SIGNALR_HUB"
