@@ -16,9 +16,8 @@
   const eventsFeed = document.getElementById("events-feed");
   const btnClearEvents = document.getElementById("btn-clear-events");
 
-  let connection = null;
   let activeRoom = "gamma";
-  let activeUser = "browser-ops";
+  let activeUser = "rust-console";
 
   function setStatus(state, label) {
     statusPill.textContent = label;
@@ -48,6 +47,38 @@
 
     card.append(top, body);
     eventsFeed.prepend(card);
+  }
+
+  function renderUiEvent(evt) {
+    if (!evt || !evt.event) return;
+    if (evt.event === "global_announcement") {
+      const ann = evt.data;
+      prependEvent(
+        "event-global",
+        `GLOBAL · ${ann.fromRoom} → ALL ROOMS`,
+        "",
+        `${ann.sender} · ${new Date(ann.deliveredAt).toLocaleTimeString()}`,
+        ann.text,
+      );
+    } else if (evt.event === "room_whisper") {
+      const w = evt.data;
+      prependEvent(
+        "event-whisper",
+        `WHISPER · ${w.fromRoom} → ${w.targetRoom}`,
+        "whisper",
+        `${w.sender} · ${new Date(w.sentAt).toLocaleTimeString()}`,
+        w.text,
+      );
+    } else if (evt.event === "identified") {
+      const info = evt.data;
+      prependEvent(
+        "event-system",
+        `IDENTIFIED · /rooms/${info.room_id}`,
+        "",
+        new Date().toLocaleTimeString(),
+        `Rust client joined RoomActor("${info.room_id}") as '${info.user}' (${info.member_count} member(s) in room).`,
+      );
+    }
   }
 
   function renderDirectory(rooms) {
@@ -84,7 +115,7 @@
       joinBtn.textContent = "Switch";
       joinBtn.addEventListener("click", () => {
         inputRoom.value = r.roomId;
-        connectToRoom(r.roomId, inputUser.value.trim() || "browser-ops");
+        connectToRoom(r.roomId, inputUser.value.trim() || "rust-console");
       });
 
       const whisperBtn = document.createElement("button");
@@ -106,7 +137,7 @@
 
   async function refreshDirectory() {
     try {
-      const res = await fetch("/directory");
+      const res = await fetch("/api/directory");
       if (!res.ok) return;
       const data = await res.json();
       renderDirectory(data.rooms ?? []);
@@ -117,72 +148,77 @@
 
   async function connectToRoom(room, user) {
     activeRoom = room.trim() || "gamma";
-    activeUser = user.trim() || "browser-ops";
+    activeUser = user.trim() || "rust-console";
     inputRoom.value = activeRoom;
     inputUser.value = activeUser;
     currentRoomPill.textContent = `/rooms/${activeRoom}`;
-
-    if (connection) {
-      try {
-        await connection.stop();
-      } catch {
-        // ignore
-      }
-    }
-
-    setStatus("connecting", `Connecting /rooms/${activeRoom}…`);
-    connection = new signalR.HubConnectionBuilder()
-      .withUrl(`/rooms/${encodeURIComponent(activeRoom)}`, {
-        transport: signalR.HttpTransportType.WebSockets,
-      })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Warning)
-      .build();
-
-    connection.on("GlobalAnnouncement", (ann) => {
-      prependEvent(
-        "event-global",
-        `GLOBAL · ${ann.fromRoom} → ALL ROOMS`,
-        "",
-        `${ann.sender} · ${new Date(ann.deliveredAt).toLocaleTimeString()}`,
-        ann.text,
-      );
-      refreshDirectory();
-    });
-
-    connection.on("RoomWhisper", (w) => {
-      prependEvent(
-        "event-whisper",
-        `WHISPER · ${w.fromRoom} → ${w.targetRoom}`,
-        "whisper",
-        `${w.sender} · ${new Date(w.sentAt).toLocaleTimeString()}`,
-        w.text,
-      );
-    });
-
-    connection.onreconnecting(() => setStatus("connecting", "Reconnecting…"));
-    connection.onreconnected(async () => {
-      setStatus("connected", `Connected · /rooms/${activeRoom}`);
-      const identified = await connection.invoke("Identify", activeUser);
-      renderDirectory(identified.directory ?? []);
-    });
-    connection.onclose(() => setStatus("disconnected", "Disconnected"));
+    setStatus("connecting", `Switching Rust client to /rooms/${activeRoom}…`);
 
     try {
-      await connection.start();
-      const identified = await connection.invoke("Identify", activeUser);
-      setStatus("connected", `Connected · /rooms/${activeRoom}`);
-      renderDirectory(identified.directory ?? []);
-      prependEvent(
-        "event-system",
-        `IDENTIFIED · /rooms/${identified.roomId}`,
-        "",
-        new Date().toLocaleTimeString(),
-        `Joined RoomActor("${identified.roomId}") as '${identified.user}' (${identified.memberCount} member(s) in room).`,
-      );
+      const res = await fetch("/api/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room: activeRoom, user: activeUser }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      activeRoom = data.roomId;
+      activeUser = data.user;
+      currentRoomPill.textContent = `/rooms/${activeRoom}`;
+      setStatus("connected", `Connected · /rooms/${activeRoom} (Rust)`);
+      renderDirectory(data.directory ?? []);
     } catch (err) {
       setStatus("disconnected", `Error: ${err.message}`);
     }
+  }
+
+  async function loadInitialState() {
+    setStatus("connecting", "Loading Rust Client State…");
+    try {
+      const res = await fetch("/api/state");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      activeRoom = data.activeRoom || "gamma";
+      activeUser = data.activeUser || "rust-console";
+      inputRoom.value = activeRoom;
+      inputUser.value = activeUser;
+      currentRoomPill.textContent = `/rooms/${activeRoom}`;
+      setStatus(
+        data.connected ? "connected" : "disconnected",
+        data.connected ? `Connected · /rooms/${activeRoom} (Rust)` : "Disconnected",
+      );
+      renderDirectory(data.directory ?? []);
+      eventsFeed.replaceChildren();
+      for (const evt of data.recentEvents ?? []) {
+        renderUiEvent(evt);
+      }
+    } catch (err) {
+      setStatus("disconnected", `Error: ${err.message}`);
+    }
+  }
+
+  function startEventStream() {
+    const es = new EventSource("/events");
+    es.addEventListener("global_announcement", (ev) => {
+      renderUiEvent(JSON.parse(ev.data));
+      refreshDirectory();
+    });
+    es.addEventListener("room_whisper", (ev) => {
+      renderUiEvent(JSON.parse(ev.data));
+    });
+    es.addEventListener("identified", (ev) => {
+      renderUiEvent(JSON.parse(ev.data));
+      refreshDirectory();
+    });
+    es.addEventListener("status", (ev) => {
+      const parsed = JSON.parse(ev.data);
+      const info = parsed.data;
+      if (info) {
+        setStatus(info.connected ? "connected" : "connecting", info.label || "Connected");
+      }
+    });
+    es.onerror = () => setStatus("connecting", "Reconnecting SSE…");
+    es.onopen = () => setStatus("connected", `Connected · /rooms/${activeRoom} (Rust)`);
   }
 
   connectForm.addEventListener("submit", async (e) => {
@@ -204,12 +240,17 @@
 
   announceForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
     const text = announceText.value.trim();
     if (!text) return;
     try {
-      const res = await connection.invoke("AnnounceGlobally", text);
-      announceResult.textContent = `DirectoryActor RPC fan-out: ${res.roomsReached} room(s) reached, ${res.socketsDelivered} socket(s) delivered.`;
+      const res = await fetch("/api/announce", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      announceResult.textContent = `DirectoryActor RPC fan-out (via Rust client): ${data.roomsReached} room(s) reached, ${data.socketsDelivered} socket(s) delivered.`;
       await refreshDirectory();
     } catch (err) {
       announceResult.textContent = `Error: ${err.message}`;
@@ -218,13 +259,18 @@
 
   whisperForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    const target = whisperTarget.value.trim();
+    const targetRoom = whisperTarget.value.trim();
     const text = whisperText.value.trim();
-    if (!target || !text) return;
+    if (!targetRoom || !text) return;
     try {
-      const ack = await connection.invoke("WhisperRoom", target, text);
-      whisperResult.textContent = `RoomActor.get("${ack.targetRoom}") delivered to ${ack.delivered} socket(s).`;
+      const res = await fetch("/api/whisper", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetRoom, text }),
+      });
+      const ack = await res.json();
+      if (!res.ok) throw new Error(ack.error || `HTTP ${res.status}`);
+      whisperResult.textContent = `RoomActor.get("${ack.targetRoom}") delivered to ${ack.delivered} socket(s) via Rust client.`;
     } catch (err) {
       whisperResult.textContent = `Error: ${err.message}`;
     }
@@ -234,6 +280,6 @@
   btnClearEvents.addEventListener("click", () => eventsFeed.replaceChildren());
 
   setInterval(refreshDirectory, 4000);
-  refreshDirectory();
-  connectToRoom(activeRoom, activeUser);
+  loadInitialState();
+  startEventStream();
 })();

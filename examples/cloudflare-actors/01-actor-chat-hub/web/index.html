@@ -10,26 +10,26 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge-cf">01 · @cloudflare/actors</span>
+        <span class="badge-cf">01 · @cloudflare/actors + Rust Client UI</span>
         <div>
           <h1>ChatHubActor &amp; <code>@Persist</code> Inspector</h1>
-          <p class="subtitle">WebSocket Hibernation · SQLite Migrations · Live Rust <code>dxn-signalr-client</code> Peers</p>
+          <p class="subtitle">Client-Hosted UI powered by Rust <code>dxn-signalr-client</code> ↔ Cloudflare <code>ChatHubActor</code> (WebSocket Hibernation · SQLite Migrations)</p>
         </div>
       </div>
       <div class="topbar-actions">
         <span id="status-pill" class="status-pill status-connecting">Connecting…</span>
-        <button id="btn-reconnect" class="btn btn-secondary" type="button">Reconnect</button>
+        <button id="btn-reconnect" class="btn btn-secondary" type="button">Reconnect Rust Client</button>
       </div>
     </header>
 
     <main class="grid-layout">
       <aside class="sidebar">
         <section class="card">
-          <h2>Identity &amp; Room</h2>
+          <h2>Rust Client Identity &amp; Room</h2>
           <form id="join-form" class="stack">
             <label class="field">
               <span>Display Name</span>
-              <input id="input-user" type="text" value="browser-user" maxlength="40" required />
+              <input id="input-user" type="text" value="alice" maxlength="40" required />
             </label>
             <label class="field">
               <span>Room</span>
@@ -71,6 +71,10 @@
             <span>Actor Instance</span>
             <code id="stat-actor">default</code>
           </div>
+          <div class="kv-row">
+            <span>Actor Backend</span>
+            <code id="stat-backend">—</code>
+          </div>
           <div class="sub-block">
             <span class="sub-label">Active <code>room_memberships</code></span>
             <div id="members-list" class="pill-list">
@@ -78,8 +82,8 @@
             </div>
           </div>
           <p class="hint">
-            Reload this page or reconnect: <code>@Persist</code> counters in <code>_actor_persist</code> and
-            <code>chat_messages</code> in SQLite survive hibernation automatically.
+            Every action calls the local Rust <code>dxn-signalr-client</code> backend, which invokes
+            <code>ChatHubActor</code> over SignalR WebSockets and streams events here via SSE.
           </p>
         </section>
 
@@ -89,7 +93,7 @@
             <input id="input-echo" type="text" value="ping-cloudflare-actor" placeholder="Payload to echo…" />
             <button class="btn btn-secondary" type="submit">Echo</button>
           </form>
-          <div id="echo-result" class="probe-result muted">Invoke <code>Echo(text)</code> over the live WebSocket.</div>
+          <div id="echo-result" class="probe-result muted">Invoke <code>Echo(text)</code> over the live Rust <code>dxn-signalr-client</code> WebSocket.</div>
         </section>
       </aside>
 
@@ -98,7 +102,7 @@
           <div>
             <h2>Room <code id="current-room-label">#general</code></h2>
             <p class="muted small">
-              Live Rust peers <code>alice</code> &amp; <code>bob</code> are listening in <code>#general</code>.
+              Live second Rust peer <code>bob</code> is listening in <code>#general</code>.
               Mention <code>stats</code> or <code>echo</code> to trigger interactive Rust RPC replies!
             </p>
           </div>
@@ -109,20 +113,20 @@
 
         <div class="quick-prompts">
           <span class="muted small">Try:</span>
-          <button type="button" class="chip prompt-chip" data-text="Hello Alice &amp; Bob from the browser!">Say hello to Rust peers</button>
+          <button type="button" class="chip prompt-chip" data-text="Hello Bob from the Rust dxn-signalr-client UI!">Say hello to Bob</button>
           <button type="button" class="chip prompt-chip" data-text="Can you check @Persist stats?">Ask Bob for stats</button>
-          <button type="button" class="chip prompt-chip" data-text="Please run echo probe!">Trigger Alice echo</button>
+          <button type="button" class="chip prompt-chip" data-text="Please run echo probe!">Trigger Bob echo</button>
         </div>
 
         <form id="chat-form" class="composer">
-          <input id="input-message" type="text" placeholder="Type a message to SendToRoom…" autocomplete="off" required />
+          <input id="input-message" type="text" placeholder="Type a message to SendToRoom via Rust dxn-signalr-client…" autocomplete="off" required />
           <button id="btn-send" class="btn btn-primary" type="submit">Send</button>
         </form>
       </section>
 
       <section class="card log-panel">
         <div class="card-header">
-          <h2>SignalR Wire &amp; Activity Log</h2>
+          <h2>Rust <code>dxn-signalr-client</code> Wire &amp; Activity Log</h2>
           <button id="btn-clear-log" class="btn btn-ghost" type="button">Clear</button>
         </div>
         <div id="activity-log" class="log-feed"></div>
@@ -130,7 +134,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

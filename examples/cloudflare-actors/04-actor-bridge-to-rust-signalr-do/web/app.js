@@ -1,5 +1,6 @@
 (() => {
   const statusPill = document.getElementById("status-pill");
+  const btnProtoBoth = document.getElementById("btn-proto-both");
   const btnProtoJson = document.getElementById("btn-proto-json");
   const btnProtoMsgpack = document.getElementById("btn-proto-msgpack");
   const activeProtoLabel = document.getElementById("active-proto-label");
@@ -25,11 +26,10 @@
   const eventsFeed = document.getElementById("events-feed");
   const btnClearEvents = document.getElementById("btn-clear-events");
 
-  let config = { rustSignalrUrl: "", defaultTopic: "orders-eu", defaultShard: "events-default" };
-  let connection = null;
-  let activeProtocol = "json";
+  let activeProtocol = "both";
   let activeTopic = "orders-eu";
   let nextOrderSeq = 1002;
+  let allEvents = [];
 
   function setStatus(state, label) {
     statusPill.textContent = label;
@@ -40,7 +40,41 @@
     return `$${(Number(cents || 0) / 100).toFixed(2)}`;
   }
 
-  function prependEvent(kindClass, titleText, metaText, bodyText) {
+  function matchesProtocolFilter(protocol) {
+    return activeProtocol === "both" || activeProtocol === protocol;
+  }
+
+  function buildEventCard(evt) {
+    if (!evt || !evt.event) return null;
+    if (evt.event === "order_event") {
+      const protocol = evt.data.protocol || "json";
+      const o = evt.data.payload;
+      if (!matchesProtocolFilter(protocol)) return null;
+      const isUpdate = o.source === "cloudflare-actors-update";
+      return createCardElement(
+        isUpdate ? "event-update" : "event-order",
+        protocol,
+        `OrderEvent · ${o.orderId} [${o.status}]`,
+        `${o.source} · ${new Date(o.emittedAt).toLocaleTimeString()}`,
+        `Customer: ${o.customer} · Topic: ${o.topic} · Total: ${formatDollars(o.totalCents)}`,
+      );
+    }
+    if (evt.event === "order_followup") {
+      const protocol = evt.data.protocol || "json";
+      const fu = evt.data.payload;
+      if (!matchesProtocolFilter(protocol)) return null;
+      return createCardElement(
+        "event-followup",
+        protocol,
+        `OrderFollowUp (2s Alarm) · ${fu.orderId} [${fu.status}]`,
+        `${fu.source} · ${new Date(fu.emittedAt).toLocaleTimeString()}`,
+        `Delayed @cloudflare/actors alarm fulfilled order for ${fu.customer} on topic '${fu.topic}'.`,
+      );
+    }
+    return null;
+  }
+
+  function createCardElement(kindClass, protocol, titleText, metaText, bodyText) {
     const card = document.createElement("article");
     card.className = `event-card ${kindClass}`;
 
@@ -50,7 +84,7 @@
     const left = document.createElement("span");
     const protoBadge = document.createElement("span");
     protoBadge.className = "proto-pill";
-    protoBadge.textContent = activeProtocol.toUpperCase();
+    protoBadge.textContent = protocol.toUpperCase();
     left.append(protoBadge, document.createTextNode(` ${titleText}`));
 
     const meta = document.createElement("span");
@@ -63,7 +97,15 @@
     body.textContent = bodyText;
 
     card.append(top, body);
-    eventsFeed.prepend(card);
+    return card;
+  }
+
+  function renderAllEvents() {
+    eventsFeed.replaceChildren();
+    for (const evt of allEvents) {
+      const card = buildEventCard(evt);
+      if (card) eventsFeed.prepend(card);
+    }
   }
 
   function renderOrders(orders) {
@@ -122,7 +164,7 @@
       btn.textContent = "Update";
       btn.addEventListener("click", async () => {
         try {
-          const res = await fetch("/orders/update", {
+          const res = await fetch("/api/orders/update", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ orderId: o.orderId, status: sel.value }),
@@ -187,104 +229,120 @@
     }
   }
 
+  function applyOrdersSnapshot(data) {
+    if (!data || data.error) return;
+    statOrders.textContent = String(data.metrics?.ordersCreated ?? 0);
+    statDispatches.textContent = String(data.metrics?.dispatchesSent ?? 0);
+    statFollowups.textContent = String(data.metrics?.followUpsFired ?? 0);
+    statAudits.textContent = String(data.dispatchAuditCount ?? 0);
+    renderOrders(data.orders ?? []);
+    renderAudits(data.dispatchAudits ?? []);
+  }
+
   async function refreshOrders() {
     try {
-      const res = await fetch("/orders");
+      const res = await fetch("/api/orders");
       if (!res.ok) return;
-      const data = await res.json();
-      statOrders.textContent = String(data.metrics?.ordersCreated ?? 0);
-      statDispatches.textContent = String(data.metrics?.dispatchesSent ?? 0);
-      statFollowups.textContent = String(data.metrics?.followUpsFired ?? 0);
-      statAudits.textContent = String(data.dispatchAuditCount ?? 0);
-      renderOrders(data.orders ?? []);
-      renderAudits(data.dispatchAudits ?? []);
+      applyOrdersSnapshot(await res.json());
     } catch {
       // ignore transient refresh failure
     }
   }
 
-  async function joinTopic(topic) {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    activeTopic = topic.trim() || "orders-eu";
-    subTopicInput.value = activeTopic;
-    await connection.invoke("JoinTopic", activeTopic);
-    probeResult.className = "probe-box ok";
-    probeResult.textContent = `Joined topic '${activeTopic}' on Rust SignalRHubDO using ${activeProtocol.toUpperCase()} protocol.`;
-  }
-
-  async function connectRustSignalR(protocol) {
+  function updateProtocolButtons(protocol) {
     activeProtocol = protocol;
     activeProtoLabel.textContent = protocol;
+    btnProtoBoth.classList.toggle("active", protocol === "both");
     btnProtoJson.classList.toggle("active", protocol === "json");
     btnProtoMsgpack.classList.toggle("active", protocol === "messagepack");
+  }
 
-    if (connection) {
-      try {
-        await connection.stop();
-      } catch {
-        // ignore
-      }
-    }
-
-    if (!config.rustSignalrUrl) {
-      setStatus("disconnected", "Missing RUST_SIGNALR_URL");
-      return;
-    }
-
-    setStatus("connecting", `Connecting (${protocol.toUpperCase()})…`);
-
-    const builder = new signalR.HubConnectionBuilder()
-      .withUrl(`${config.rustSignalrUrl}/hubs/events`, {
-        transport: signalR.HttpTransportType.WebSockets,
-      })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Warning);
-
-    if (protocol === "messagepack") {
-      builder.withHubProtocol(new signalR.protocols.msgpack.MessagePackHubProtocol());
-    }
-
-    connection = builder.build();
-
-    connection.on("OrderEvent", (evt) => {
-      const isUpdate = evt.source === "cloudflare-actors-update";
-      prependEvent(
-        isUpdate ? "event-update" : "event-order",
-        `OrderEvent · ${evt.orderId} [${evt.status}]`,
-        `${evt.source} · ${new Date(evt.emittedAt).toLocaleTimeString()}`,
-        `Customer: ${evt.customer} · Topic: ${evt.topic} · Total: ${formatDollars(evt.totalCents)}`,
-      );
-      refreshOrders();
-    });
-
-    connection.on("OrderFollowUp", (fu) => {
-      prependEvent(
-        "event-followup",
-        `OrderFollowUp (2s Alarm) · ${fu.orderId} [${fu.status}]`,
-        `${fu.source} · ${new Date(fu.emittedAt).toLocaleTimeString()}`,
-        `Delayed @cloudflare/actors alarm fulfilled order for ${fu.customer} on topic '${fu.topic}'.`,
-      );
-      refreshOrders();
-    });
-
-    connection.onreconnecting(() => setStatus("connecting", `Reconnecting (${protocol.toUpperCase()})…`));
-    connection.onreconnected(async () => {
-      setStatus("connected", `Connected (${protocol.toUpperCase()})`);
-      await joinTopic(activeTopic);
-    });
-    connection.onclose(() => setStatus("disconnected", "Disconnected"));
-
+  async function selectProtocol(protocol) {
+    updateProtocolButtons(protocol);
+    renderAllEvents();
     try {
-      await connection.start();
-      setStatus("connected", `Connected (${protocol.toUpperCase()})`);
-      await joinTopic(activeTopic);
+      const res = await fetch("/api/protocol", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ protocol }),
+      });
+      if (res.ok) {
+        probeResult.className = "probe-box ok";
+        probeResult.textContent = `Switched UI delivery view & RPC target to ${protocol.toUpperCase()} on live Rust dxn-signalr-client.`;
+      }
+    } catch (err) {
+      probeResult.className = "probe-box guard";
+      probeResult.textContent = `Protocol switch error: ${err.message}`;
+    }
+  }
+
+  async function joinTopic(topic) {
+    activeTopic = topic.trim() || "orders-eu";
+    subTopicInput.value = activeTopic;
+    try {
+      const res = await fetch("/api/topic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: activeTopic }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      probeResult.className = "probe-box ok";
+      probeResult.textContent = `Both JSON and MessagePack Rust clients joined topic '${data.topic}' on Rust SignalRHubDO.`;
+    } catch (err) {
+      probeResult.className = "probe-box guard";
+      probeResult.textContent = `JoinTopic error: ${err.message}`;
+    }
+  }
+
+  async function loadInitialState() {
+    setStatus("connecting", "Loading Rust Dual-Protocol State…");
+    try {
+      const res = await fetch("/api/state");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      statRustUrl.textContent = data.rustSignalrUrl || "(unset)";
+      activeTopic = data.activeTopic || "orders-eu";
+      subTopicInput.value = activeTopic;
+      updateProtocolButtons(data.activeProtocol || "both");
+      const connected = Boolean(data.connectedJson && data.connectedMessagePack);
+      setStatus(
+        connected ? "connected" : "disconnected",
+        connected ? "Connected (Rust Dual JSON + MessagePack)" : "Disconnected",
+      );
+      if (data.ordersSnapshot) applyOrdersSnapshot(data.ordersSnapshot);
+      allEvents = Array.isArray(data.recentEvents) ? data.recentEvents : [];
+      renderAllEvents();
     } catch (err) {
       setStatus("disconnected", `Error: ${err.message}`);
     }
   }
 
-  btnProtoJson.addEventListener("click", () => connectRustSignalR("json"));
-  btnProtoMsgpack.addEventListener("click", () => connectRustSignalR("messagepack"));
+  function startEventStream() {
+    const es = new EventSource("/events");
+    const handleStreamEvent = (ev) => {
+      const parsed = JSON.parse(ev.data);
+      allEvents.push(parsed);
+      const card = buildEventCard(parsed);
+      if (card) eventsFeed.prepend(card);
+      refreshOrders();
+    };
+    es.addEventListener("order_event", handleStreamEvent);
+    es.addEventListener("order_followup", handleStreamEvent);
+    es.addEventListener("status", (ev) => {
+      const parsed = JSON.parse(ev.data);
+      const info = parsed.data;
+      if (info) {
+        setStatus(info.connected ? "connected" : "connecting", info.label || "Connected");
+      }
+    });
+    es.onerror = () => setStatus("connecting", "Reconnecting SSE…");
+    es.onopen = () => setStatus("connected", "Connected (Rust Dual JSON + MessagePack)");
+  }
+
+  btnProtoBoth.addEventListener("click", () => selectProtocol("both"));
+  btnProtoJson.addEventListener("click", () => selectProtocol("json"));
+  btnProtoMsgpack.addEventListener("click", () => selectProtocol("messagepack"));
 
   orderForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -295,7 +353,7 @@
       totalCents: Number(orderCentsInput.value || 1000),
     };
     try {
-      const res = await fetch("/orders", {
+      const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -326,17 +384,16 @@
   });
 
   btnPingHub.addEventListener("click", async () => {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) {
-      probeResult.className = "probe-box guard";
-      probeResult.textContent = "Connect to /hubs/events first.";
-      return;
-    }
-    const t0 = performance.now();
     try {
-      const pong = await connection.invoke("PingHub");
-      const elapsed = (performance.now() - t0).toFixed(1);
+      const res = await fetch("/api/ping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ protocol: activeProtocol }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       probeResult.className = "probe-box ok";
-      probeResult.textContent = `[${activeProtocol.toUpperCase()}] PingHub() → "${pong}" (${elapsed} ms)`;
+      probeResult.textContent = `[${String(data.protocol).toUpperCase()}] Rust PingHub() → "${data.reply}" (${Number(data.elapsedMs).toFixed(1)} ms)`;
     } catch (err) {
       probeResult.className = "probe-box guard";
       probeResult.textContent = `PingHub error: ${err.message}`;
@@ -344,16 +401,12 @@
   });
 
   btnProbeDispatch.addEventListener("click", async () => {
-    if (!config.rustSignalrUrl) return;
     try {
-      const res = await fetch(`${config.rustSignalrUrl}/__dispatch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cmd: "send_all", method: "Blocked", args: [] }),
-      });
-      const body = await res.text();
-      probeResult.className = res.status === 403 ? "probe-box ok" : "probe-box guard";
-      probeResult.textContent = `Security guard verified: POST ${config.rustSignalrUrl}/__dispatch → HTTP ${res.status} (${body})`;
+      const res = await fetch("/api/probe-dispatch", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      probeResult.className = data.blocked ? "probe-box ok" : "probe-box guard";
+      probeResult.textContent = `Security guard verified: POST ${data.target} → HTTP ${data.status} (${data.body})`;
     } catch (err) {
       probeResult.className = "probe-box guard";
       probeResult.textContent = `Probe request failed: ${err.message}`;
@@ -361,22 +414,12 @@
   });
 
   btnRefreshOrders.addEventListener("click", () => refreshOrders());
-  btnClearEvents.addEventListener("click", () => eventsFeed.replaceChildren());
+  btnClearEvents.addEventListener("click", () => {
+    allEvents = [];
+    eventsFeed.replaceChildren();
+  });
 
-  async function init() {
-    try {
-      const res = await fetch("/api/config");
-      config = await res.json();
-      statRustUrl.textContent = config.rustSignalrUrl || "(unset)";
-      activeTopic = config.defaultTopic || "orders-eu";
-      subTopicInput.value = activeTopic;
-    } catch (err) {
-      statRustUrl.textContent = `Config error: ${err.message}`;
-    }
-    await refreshOrders();
-    await connectRustSignalR("json");
-    setInterval(refreshOrders, 4000);
-  }
-
-  init();
+  loadInitialState();
+  startEventStream();
+  setInterval(refreshOrders, 4000);
 })();
