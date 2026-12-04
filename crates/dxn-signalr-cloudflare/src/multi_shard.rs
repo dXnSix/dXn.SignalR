@@ -104,7 +104,10 @@ pub enum CoordinatorCommand {
         conn_id: String,
     },
     /// Fans out a [`HubControlCommand`] across all relevant shards in parallel.
-    Fanout(HubControlCommand),
+    Fanout {
+        /// Control command to fan out across matching shards.
+        command: HubControlCommand,
+    },
 }
 
 /// Response returned by `SignalRCoordinatorDO`.
@@ -319,7 +322,7 @@ impl SignalRCoordinatorCore {
             CoordinatorCommand::ShardForConnection { conn_id } => Ok(CoordinatorResponse::Shard {
                 shard: self.shard_for_connection(&conn_id)?,
             }),
-            CoordinatorCommand::Fanout(cmd) => self.handle_fanout(cmd).await,
+            CoordinatorCommand::Fanout { command: cmd } => self.handle_fanout(cmd).await,
         }
     }
 
