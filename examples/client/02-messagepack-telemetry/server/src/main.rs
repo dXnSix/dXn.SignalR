@@ -1,7 +1,6 @@
 use std::{
     collections::VecDeque,
     net::SocketAddr,
-    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -9,13 +8,7 @@ use std::{
     time::Duration,
 };
 
-use axum::{
-    extract::State,
-    http::{header, StatusCode},
-    response::{IntoResponse, Response},
-    routing::get,
-    Json, Router,
-};
+use axum::{routing::get, Json, Router};
 use dxn_signalr_macros::hub;
 use dxn_signalr_server::{
     DefaultHubActivator, DefaultHubDispatcher, DefaultHubLifetimeManager,
@@ -76,12 +69,6 @@ pub struct TelemetryUpdate {
     pub total_samples: u64,
     pub total_alerts: u64,
     pub alert_threshold: f64,
-}
-
-#[derive(Clone)]
-struct StaticAssets {
-    web_root: PathBuf,
-    vendor_dir: PathBuf,
 }
 
 struct TelemetryState {
@@ -305,67 +292,6 @@ impl TelemetryHub {
     }
 }
 
-fn content_type_for(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("json") => "application/json; charset=utf-8",
-        _ => "application/octet-stream",
-    }
-}
-
-async fn serve_file(path: PathBuf) -> Response {
-    match tokio::task::spawn_blocking(move || std::fs::read(&path).map(|bytes| (path, bytes))).await
-    {
-        Ok(Ok((path, bytes))) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, content_type_for(&path))
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(axum::body::Body::from(bytes))
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-        _ => (StatusCode::NOT_FOUND, "File not found").into_response(),
-    }
-}
-
-async fn serve_index(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("index.html")).await
-}
-
-async fn serve_app_js(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("app.js")).await
-}
-
-async fn serve_style_css(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("style.css")).await
-}
-
-async fn serve_signalr_vendor(State(assets): State<StaticAssets>) -> Response {
-    serve_file(
-        assets
-            .vendor_dir
-            .join("@microsoft")
-            .join("signalr")
-            .join("dist")
-            .join("browser")
-            .join("signalr.min.js"),
-    )
-    .await
-}
-
-async fn serve_msgpack_vendor(State(assets): State<StaticAssets>) -> Response {
-    serve_file(
-        assets
-            .vendor_dir
-            .join("@microsoft")
-            .join("signalr-protocol-msgpack")
-            .join("dist")
-            .join("browser")
-            .join("signalr-protocol-msgpack.min.js"),
-    )
-    .await
-}
-
 fn env_port() -> u16 {
     std::env::var("PORT")
         .ok()
@@ -376,17 +302,6 @@ fn env_port() -> u16 {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-
-    let web_root = std::env::var("WEB_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("web"));
-    let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
-    let assets = StaticAssets {
-        web_root,
-        vendor_dir,
-    };
 
     let state = Arc::new(TelemetryState::default());
     let lifetime = Arc::new(DefaultHubLifetimeManager::new());
@@ -439,30 +354,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let http_dispatcher = Arc::new(HttpConnectionDispatcher::new(manager));
 
-    let static_router = Router::new()
-        .route("/", get(serve_index))
-        .route("/app.js", get(serve_app_js))
-        .route("/style.css", get(serve_style_css))
-        .route("/vendor/signalr.min.js", get(serve_signalr_vendor))
-        .route(
-            "/vendor/signalr-protocol-msgpack.min.js",
-            get(serve_msgpack_vendor),
-        )
-        .with_state(assets);
-
     let app = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                Json(serde_json::json!({
+                    "service": "telemetry-server",
+                    "role": "signalr-backend-api",
+                    "hubs": ["/telemetry"],
+                    "protocols": ["json", "messagepack"],
+                    "health": "/health"
+                }))
+            }),
+        )
         .route(
             "/health",
             get(|| async {
                 Json(serde_json::json!({
                     "status": "ready",
                     "hub": "/telemetry",
-                    "ui": "/",
                     "protocols": ["json", "messagepack"]
                 }))
             }),
         )
-        .merge(static_router)
         .map_connection_handler(
             "/telemetry",
             http_dispatcher,
@@ -473,7 +387,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from(([127, 0, 0, 1], env_port()));
     let listener = TcpListener::bind(addr).await?;
     let bound = listener.local_addr()?;
-    log::info!("telemetry-server listening on http://{bound} (UI: /, hub: /telemetry)");
+    log::info!(
+        "telemetry-server listening on http://{bound} (SignalR hub: /telemetry, protocols: json + messagepack)"
+    );
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

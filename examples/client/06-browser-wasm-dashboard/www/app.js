@@ -19,8 +19,10 @@ const broadcastInput = document.getElementById("broadcast-input");
 const clearFeedBtn = document.getElementById("clear-feed-btn");
 const eventFeed = document.getElementById("event-feed");
 const statusEl = document.getElementById("connection-status");
+const backendUrlEl = document.getElementById("backend-url");
 
 let selectedProtocol = "json";
+let signalrBaseUrl = window.location.origin;
 
 function setSelectedProtocol(proto) {
   selectedProtocol = proto;
@@ -30,7 +32,7 @@ function setSelectedProtocol(proto) {
 
 async function connectCurrent() {
   try {
-    await connect_dashboard(window.location.origin, selectedProtocol);
+    await connect_dashboard(signalrBaseUrl, selectedProtocol);
   } catch (err) {
     statusEl.textContent = `Error: ${err}`;
     statusEl.className = "badge badge-danger";
@@ -40,6 +42,17 @@ async function connectCurrent() {
 
 async function boot() {
   try {
+    const cfgResp = await fetch("/config.json");
+    if (cfgResp.ok) {
+      const cfg = await cfgResp.json();
+      if (cfg.signalrUrl) {
+        signalrBaseUrl = cfg.signalrUrl;
+      }
+    }
+    if (backendUrlEl) {
+      backendUrlEl.textContent = `${signalrBaseUrl}/dashboard`;
+    }
+
     await init("/pkg/dashboard_client_bg.wasm");
 
     protoJsonBtn.addEventListener("click", async () => {

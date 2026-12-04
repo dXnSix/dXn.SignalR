@@ -10,11 +10,11 @@
   <div class="shell">
     <header class="topbar">
       <div>
-        <div class="eyebrow">dXn.SignalR · Client Example 03</div>
+        <div class="eyebrow">dXn.SignalR · Client Example 03 · Hosted by Rust dxn-signalr-client</div>
         <h1>Streaming, Chunked Uploads &amp; Bidirectional ClientResult</h1>
       </div>
       <div class="status-cluster">
-        <span id="worker-badge" class="badge badge-idle">Rust Worker: checking...</span>
+        <span id="worker-badge" class="badge badge-idle">Rust Risk Worker: checking...</span>
         <span id="conn-badge" class="badge badge-idle"><span class="dot"></span>Connecting...</span>
       </div>
     </header>
@@ -22,16 +22,16 @@
     <section id="approval-modal" class="panel approval-popup hidden">
       <div class="approval-head">
         <div>
-          <span class="pill-live">INCOMING SERVER -&gt; CLIENT RPC (ClientResult)</span>
-          <h2>Hub Invoked <code>ApproveOrder</code> on This Browser!</h2>
+          <span class="pill-live">INCOMING SERVER -&gt; RUST CLIENT RPC (ClientResult)</span>
+          <h2>Hub Invoked <code>ApproveOrder</code> on Rust <code>dxn-signalr-client</code>!</h2>
         </div>
         <span id="modal-order-id" class="mono accent">ORD-0000</span>
       </div>
       <p id="modal-order-summary" class="order-summary"></p>
       <div class="approval-controls">
-        <input id="modal-reason" type="text" value="Approved interactively by operator" placeholder="Decision reason" />
-        <button id="approve-yes-btn" class="btn btn-ok" type="button">Approve Order</button>
-        <button id="approve-no-btn" class="btn btn-danger" type="button">Reject Order</button>
+        <input id="modal-reason" type="text" value="Approved interactively via Rust ctx.complete()" placeholder="Decision reason" />
+        <button id="approve-yes-btn" class="btn btn-ok" type="button">Approve Order (ctx.complete)</button>
+        <button id="approve-no-btn" class="btn btn-danger" type="button">Reject Order (ctx.complete)</button>
       </div>
     </section>
 
@@ -63,8 +63,8 @@
         </div>
 
         <div class="btn-row">
-          <button id="start-stream-btn" class="btn btn-primary" type="button" disabled>Start Stream</button>
-          <button id="cancel-stream-btn" class="btn btn-danger" type="button" disabled>Cancel Stream (dispose)</button>
+          <button id="start-stream-btn" class="btn btn-primary" type="button" disabled>Start Rust Stream</button>
+          <button id="cancel-stream-btn" class="btn btn-danger" type="button" disabled>Cancel Stream (drop)</button>
         </div>
 
         <div class="ticker-box">
@@ -73,7 +73,7 @@
           <span id="ticker-seq" class="mono muted">tick #0</span>
         </div>
 
-        <div id="ticks-log" class="mini-log">Click <strong>Start Stream</strong> and try canceling mid-stream to observe <code>CancelInvocation</code>.</div>
+        <div id="ticks-log" class="mini-log">Click <strong>Start Rust Stream</strong> (<code>enumerate_with_args</code>) and cancel mid-stream to drop the Rust <code>ManualStream</code> and send <code>CancelInvocation</code>.</div>
       </section>
 
       <!-- 2. Client-to-Server Upload Stream -->
@@ -88,7 +88,7 @@
 
         <div class="form-row">
           <label>Sensor ID
-            <input id="upload-sensor" type="text" value="browser-thermo-01" />
+            <input id="upload-sensor" type="text" value="rust-thermo-01" />
           </label>
           <label>Chunks
             <input id="upload-count" type="number" min="2" max="50" value="10" />
@@ -99,7 +99,7 @@
         </div>
 
         <div class="btn-row">
-          <button id="start-upload-btn" class="btn btn-primary" type="button" disabled>Start Streaming Upload</button>
+          <button id="start-upload-btn" class="btn btn-primary" type="button" disabled>Start Rust Streaming Upload</button>
         </div>
 
         <div class="progress-track">
@@ -107,7 +107,7 @@
         </div>
         <div id="upload-progress-text" class="mono small muted">0 / 0 chunks sent</div>
 
-        <pre id="upload-summary" class="code-box">Upload summary will appear here once the SignalR Subject completes.</pre>
+        <pre id="upload-summary" class="code-box">Upload summary will appear here once Rust ArgumentConfiguration::stream completes.</pre>
       </section>
 
       <!-- 3. Bidirectional ClientResult -->
@@ -117,7 +117,7 @@
             <span class="step-tag">3 · Bidirectional ClientResult</span>
             <h2><code>ApproveOrder</code> RPC</h2>
           </div>
-          <span class="mono-pill">Server -&gt; Client Result</span>
+          <span class="mono-pill">Rust ctx.complete()</span>
         </div>
 
         <div class="form-row">
@@ -136,10 +136,10 @@
         </div>
 
         <div class="btn-row">
-          <button id="req-browser-approval-btn" class="btn btn-primary" type="button" disabled>Request Interactive Browser Approval</button>
-          <button id="req-rust-approval-btn" class="btn btn-secondary" type="button" disabled>Route to Live Rust Client</button>
+          <button id="req-browser-approval-btn" class="btn btn-primary" type="button" disabled>Interactive Approval (Operator)</button>
+          <button id="req-rust-approval-btn" class="btn btn-secondary" type="button" disabled>Auto Risk Policy (Rust Worker)</button>
         </div>
-        <p class="muted small">Rust client auto-approves orders with <code>qty &lt;= 100</code> and <code>limit &lt;= $200</code>; try <code>qty=500</code> to watch it reject!</p>
+        <p class="muted small">Both modes invoke real Rust <code>dxn-signalr-client</code> <code>ApproveOrder</code> <code>ClientResult</code> handlers via <code>ctx.complete(decision)</code>. Auto-policy approves <code>qty &lt;= 100</code> and <code>limit &lt;= $200</code>.</p>
 
         <pre id="approval-result" class="code-box">Trigger an order approval to inspect the returned ApprovalDecision.</pre>
       </section>
@@ -154,7 +154,6 @@
     </section>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

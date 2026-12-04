@@ -1,13 +1,13 @@
 # 03 — Interactive Streaming & Approval Console
 
-Full-stack streaming and bidirectional RPC console pairing a dark-mode browser workbench served at `GET /` with an always-running Rust `dxn-signalr-client` worker (`ApproveOrder` + periodic uploads), orchestrated with .NET Aspire.
+Full-stack streaming and bidirectional `ClientResult` console with a clean Aspire separation between the pure SignalR backend API (`streaming-server`) and the interactive Rust `dxn-signalr-client` app (`streaming-client`) hosting its own dark-mode web workbench.
 
 ## Demonstrated Features
 
-1. **Server-to-client streaming (`enumerate_with_args`)** with early cancellation (`CancelInvocation` tracked by `CanceledStreamCount`).
-2. **Client-to-server bounded upload streaming** (`ArgumentConfiguration::stream` backed by `futures::channel::mpsc` in Rust and `signalR.Subject` in the browser).
-3. **Bidirectional server-to-client `ClientResult`** (`register("ApproveOrder", ...)` + `ctx.expects_result()` + `InvocationContext::spawn` + `ctx.complete(decision)`).
-4. Always-running Rust client staying connected to handle live `ApproveOrder` calls routed from the browser UI (pass `--once` for one-shot verification).
+1. **Clean client/server separation in Aspire**: `streaming-server` is a pure SignalR backend API (`GET /` returns JSON service metadata; `/streaming` hosts `StreamingHub`), while `streaming-client` hosts the interactive console at its own clickable `http://localhost:<port>` endpoint and executes every streaming & approval action directly in Rust `dxn-signalr-client`.
+2. **Server-to-client streaming (`enumerate_with_args`)** with early cancellation (dropping the Rust `ManualStream` sends `CancelInvocation`, tracked by `CanceledStreamCount`).
+3. **Client-to-server bounded upload streaming** (`ArgumentConfiguration::stream` backed by `futures::channel::mpsc`) with live SSE progress updates and server-aggregated `UploadSummary`.
+4. **Bidirectional server-to-client `ClientResult`** (`register("ApproveOrder", ...)` + `ctx.expects_result()` + `InvocationContext::spawn` + `ctx.complete(decision)`) in both interactive operator mode and auto-risk-policy worker mode (pass `--once` for one-shot verification).
 
 ## Run with Aspire
 
@@ -16,9 +16,9 @@ cd examples/client/03-streaming-and-uploads
 aspire run
 ```
 
-1. Open the Aspire Dashboard URL printed in your terminal — both `streaming-server` and `streaming-client` stay **Running** (green).
-2. Click the `streaming-server` HTTP URL to launch the **Interactive Streaming & Approval Console** at `/`.
-3. Try these interactive controls in your browser:
-   - **Live `PriceTick` Stream**: click **Start Stream**, watch prices stream in real time, then click **Cancel Stream** mid-stream and watch the server's `Canceled` counter increment.
-   - **Chunked `UploadReadings`**: configure sensor ID / chunks and click **Start Streaming Upload** to watch the live progress bar and resulting `UploadSummary`.
-   - **Bidirectional `ApproveOrder` (`ClientResult`)**: click **Request Interactive Browser Approval** to pop up an Approve/Reject operator card, or click **Route to Live Rust Client** to send the `ClientResult` to the always-running Rust `dxn-signalr-client` (auto-approves `qty <= 100 && limit <= $200`).
+1. Open the Aspire Dashboard URL printed in your terminal — both `streaming-server` (pure SignalR backend) and `streaming-client` (interactive Rust client UI) stay **Running (Healthy)**.
+2. Click the **`streaming-client`** HTTP URL to launch the **Interactive Streaming & Approval Console** at `/`.
+3. Try these interactive controls in your browser (all executed live by Rust `dxn-signalr-client`):
+   - **Live `PriceTick` Stream**: click **Start Rust Stream**, watch prices stream via `enumerate_with_args`, then click **Cancel Stream (drop)** mid-stream to drop the Rust `ManualStream` and watch `Canceled` increment.
+   - **Chunked `UploadReadings`**: configure sensor ID / chunks and click **Start Rust Streaming Upload** to stream `SensorReading` items via `ArgumentConfiguration::stream`.
+   - **Bidirectional `ApproveOrder` (`ClientResult`)**: click **Interactive Approval (Operator)** to resolve the Rust `ctx.complete(decision)` handler from the UI popup, or click **Auto Risk Policy (Rust Worker)** to evaluate `qty <= 100 && limit <= $200` on the Rust worker peer.
