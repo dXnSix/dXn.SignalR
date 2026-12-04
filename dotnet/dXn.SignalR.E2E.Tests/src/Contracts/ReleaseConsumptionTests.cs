@@ -31,6 +31,22 @@ public sealed partial class ReleaseConsumptionTests(AspireEnvironment environmen
       + "When the 1.x policy ends (a second consumer), change this assertion together with docs/releasing.md.");
 
     AssertMatches("CHANGELOG.md", ReadText("CHANGELOG.md"), $@"(?m)^## \[{Regex.Escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$");
+
+    // All 6 workspace crates stay in lockstep at the same release version with publish = false.
+    foreach(string crate in new[]
+            {
+              "dxn-signalr-protocol",
+              "dxn-signalr-client",
+              "dxn-signalr-macros",
+              "dxn-signalr-server",
+              "dxn-signalr-server-tokio",
+              "dxn-signalr-cloudflare"
+            })
+    {
+      JsonElement member = await Cargo.PackageAsync(environment.RepositoryRoot, packageName: crate);
+      Assert.Equal(version, member.GetProperty("version").GetString());
+      Assert.Empty(member.GetProperty("publish").EnumerateArray());
+    }
   }
 
   [Fact]
@@ -100,7 +116,7 @@ public sealed partial class ReleaseConsumptionTests(AspireEnvironment environmen
     Assert.False(match.Success, $"{name} contains prohibited contract pattern {pattern}: '{match.Value}'");
   }
 
-  /// <summary>A `dxn-signalr-client = { … }` (or `dxn-signalr = { … }`) dependency, at the start of a line or inline in prose.</summary>
-  [GeneratedRegex(@"dxn-signalr(?:-client)? = \{[^}\n]*\}")]
+  /// <summary>A `dxn-signalr-* = { … }` (or `dxn-signalr = { … }`) dependency, at the start of a line or inline in prose.</summary>
+  [GeneratedRegex(@"dxn-signalr(?:-[a-z-]+)? = \{[^}\n]*\}")]
   private static partial Regex DependencySnippet();
 }

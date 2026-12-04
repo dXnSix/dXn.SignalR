@@ -68,7 +68,15 @@ Service-dependent tests run only through .NET Aspire. The AppHost
   client's default system proxy cannot route them through a developer proxy; builds and tool
   commands keep them;
 - `fixture-host`: a static host for the fixture and the host pages, on its own origin;
-- optionally the threaded (atomics) fixture, served cross-origin isolated.
+- optionally the threaded (atomics) fixture, served cross-origin isolated;
+- `rust-signalr-build` and `rust-signalr-test-service`: when `DXN_SIGNALR_E2E_SERVERS` includes
+  `rust`, Aspire compiles and launches the standalone Rust Tokio SignalR server
+  (`tests/rust-test-server`) on dynamically allocated HTTP and HTTPS ports with the run's test TLS
+  certificates;
+- `worker-build-cli`, `cf-fixture-build`, and `cf-signalr-test-service`: when
+  `DXN_SIGNALR_E2E_SERVERS` includes `cloudflare`, Aspire auto-provisions `worker-build` under
+  `artifacts-temp/tools/worker-build/<version>`, builds `tests/cloudflare-fixture`, and serves it
+  via repository-local `wrangler dev --local` on a dynamically allocated loopback port.
 
 Every endpoint is allocated dynamically; nothing binds a fixed port. The end-to-end project
 (`dotnet/dXn.SignalR.E2E.Tests`, xUnit) starts the same AppHost through `Aspire.Hosting.Testing`
@@ -107,6 +115,9 @@ Run end-to-end cells:
 
 ```bash
 dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
+DXN_SIGNALR_E2E_SERVERS=rust DXN_SIGNALR_E2E_TARGETS=native dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
+DXN_SIGNALR_E2E_SERVERS=cloudflare dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
+DXN_SIGNALR_E2E_SERVERS=dotnet,rust,cloudflare DXN_SIGNALR_E2E_TARGETS=native,chromium dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
 DXN_SIGNALR_E2E_TARGETS=chromium,firefox,webkit dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
 DXN_SIGNALR_E2E_TARGETS=android dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
 DXN_SIGNALR_E2E_TARGETS=android-app,android-app-release DXN_SIGNALR_E2E_SCENARIOS=tls,connect-negotiate,invoke dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
@@ -115,6 +126,7 @@ DXN_SIGNALR_E2E_TARGETS=native DXN_SIGNALR_E2E_PROTOCOLS=json DXN_SIGNALR_E2E_SC
 
 | Variable | Values | Default |
 |---|---|---|
+| `DXN_SIGNALR_E2E_SERVERS` | `dotnet`, `rust`, `cloudflare`, or `all` (bidirectional interop: runs `dxn-signalr-client`, official `.NET` `Microsoft.AspNetCore.SignalR.Client`, and `@microsoft/signalr` JS client via `Category=ServerInterop`) | `dotnet` |
 | `DXN_SIGNALR_E2E_TARGETS` | `native`, `chromium`, `firefox`, `webkit`, `android`, `ios`, `android-app`, `android-app-release`, or `all` | `native` |
 | `DXN_SIGNALR_E2E_PROTOCOLS` | `json`, `messagepack`, or `all` | `all` |
 | `DXN_SIGNALR_E2E_SCENARIOS` | scenario names, or `all` | `all` |

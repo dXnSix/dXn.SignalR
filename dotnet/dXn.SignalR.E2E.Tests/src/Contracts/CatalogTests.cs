@@ -162,6 +162,34 @@ public sealed partial class CatalogTests(AspireEnvironment environment)
     Assert.False(SystemProxy.MacWebProxyEnabled("Enabled: No\n"));
   }
 
+  [Fact]
+  [Trait("Category", "Catalog")]
+  public void ServerSelectionDefaultsToDotnetAndFiltersCapabilitiesPerServer()
+  {
+    Assert.Equal([ScenarioCatalog.DotnetServer], E2ESelection.Parse(null, null, null).SelectedServers);
+    Assert.Equal(ScenarioCatalog.Servers, E2ESelection.Parse(null, null, null, null, "all").SelectedServers);
+    Assert.Throws<ArgumentException>(() => E2ESelection.Parse(null, null, null, null, "unknown-server"));
+
+    E2ESelection rustSelection = E2ESelection.Parse("native", "all", "all", "all", "rust");
+    Assert.True(rustSelection.RequiresRustServer);
+    Assert.False(rustSelection.RequiresCloudflareServer);
+    IReadOnlyList<E2ECell> rustCells = rustSelection.Cells(windowsHost: true, hostSystemChanges: true, quicHost: true);
+    Assert.NotEmpty(rustCells);
+    Assert.DoesNotContain(rustCells, cell => cell.Scenario.Name is "http3" or "windows-auth");
+    Assert.Contains(rustCells, cell => cell.Scenario.Name == "invoke" && cell.Transport == ScenarioCatalog.LongPolling);
+    Assert.Contains(rustCells, cell => cell.Scenario.Name == "invoke" && cell.Transport == ScenarioCatalog.ServerSentEvents);
+    Assert.All(rustCells, cell => Assert.Equal(cell, E2ECell.Parse(cell.Id)));
+
+    E2ESelection cfSelection = E2ESelection.Parse("native", "all", "all", "all", "cloudflare");
+    Assert.True(cfSelection.RequiresCloudflareServer);
+    Assert.False(cfSelection.RequiresRustServer);
+    IReadOnlyList<E2ECell> cfCells = cfSelection.Cells(windowsHost: true, hostSystemChanges: true, quicHost: true);
+    Assert.NotEmpty(cfCells);
+    Assert.All(cfCells, cell => Assert.Equal(ScenarioCatalog.WebSockets, cell.Transport));
+    Assert.DoesNotContain(cfCells, cell => cell.Scenario.Name is "http3" or "windows-auth");
+    Assert.All(cfCells, cell => Assert.Equal(cell, E2ECell.Parse(cell.Id)));
+  }
+
   [GeneratedRegex(@"(?m)^(?<name>[a-z0-9_]+::[a-z0-9_]+): test\s*$")]
   private static partial Regex RustTestLine();
 

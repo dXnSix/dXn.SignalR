@@ -66,8 +66,10 @@ public sealed class E2ECellTests(AspireEnvironment environment)
                             E2ESelection selection = E2ESelection.FromEnvironment();
                             await environment.EnsureStartedAsync(
                               selection.RequiresBrowserFixture,
-                              selection.RequiresThreadedFixture);
-                            await environment.ResetServiceAsync();
+                              selection.RequiresThreadedFixture,
+                              selection.RequiresRustServer,
+                              selection.RequiresCloudflareServer);
+                            await environment.ResetServiceAsync(selected.Server);
                           },
                           () => RunnerFor(selected.Target.Name).RunAsync(selected, environment, CancellationToken.None));
     Assert.True(report.Passed, report.Message);

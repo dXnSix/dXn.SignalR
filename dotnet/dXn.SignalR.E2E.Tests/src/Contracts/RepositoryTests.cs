@@ -94,6 +94,7 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
               "## Testing with Aspire",
               "aspire run",
               "dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E",
+              "DXN_SIGNALR_E2E_SERVERS",
               "DXN_SIGNALR_E2E_TARGETS",
               "quality / contracts",
               "e2e / native (<os>)",
@@ -149,7 +150,7 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
     Assert.DoesNotContain("webServer", playwright, StringComparison.Ordinal);
 
     IReadOnlyList<string> files = await RepositoryFiles.ListAsync(environment.RepositoryRoot);
-    string[] scenarioRoots = ["crates/dxn-signalr-client/tests/e2e/", "tests/wasm-fixture/src/", "tools-node/tests/", "tools-node/wasm-host/", "dotnet/dXn.SignalR."];
+    string[] scenarioRoots = ["crates/dxn-signalr-client/tests/e2e/", "tests/rust-test-server/src/", "tests/wasm-fixture/src/", "tools-node/tests/", "tools-node/interop/", "tools-node/wasm-host/", "dotnet/dXn.SignalR."];
     List<string> violations = [];
     foreach(string file in files.Where(file => scenarioRoots.Any(root => file.StartsWith(root, StringComparison.Ordinal))))
     {

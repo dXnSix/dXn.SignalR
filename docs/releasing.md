@@ -11,7 +11,11 @@ The configuration is [`release-plz.toml`](../release-plz.toml); the workflow is
 
 ## Consuming a release
 
-Consumers pin a release tag (see the README's [Installation](../README.md#installation)):
+All six workspace crates (`dxn-signalr-protocol`, `dxn-signalr-client`, `dxn-signalr-macros`,
+`dxn-signalr-server`, `dxn-signalr-server-tokio`, and `dxn-signalr-cloudflare`) move in lockstep
+under `version_group = "dxn-signalr"` and share one `vX.Y.Z` tag, one GitHub Release, and the root
+`CHANGELOG.md`. Consumers pin a release tag (see the README's
+[Installation](../README.md#installation)):
 
 ```toml
 [dependencies]

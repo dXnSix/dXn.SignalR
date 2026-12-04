@@ -4,12 +4,25 @@
   "packageManager": "pnpm@10.28.2",
   "type": "module",
   "scripts": {
-    "playwright:install": "playwright install chromium firefox webkit"
+    "playwright:install": "playwright install chromium firefox webkit",
+    "test:interop": "vitest run --config vitest.interop.config.ts",
+    "test:workerd": "vitest run --config vitest.workerd.config.ts"
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@microsoft/signalr": "^11.0.0",
+    "@microsoft/signalr-protocol-msgpack": "^11.0.0",
     "@playwright/test": "1.59.1",
     "@types/node": "^26.0.0",
     "playwright": "1.59.1",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.171.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
   }
 }

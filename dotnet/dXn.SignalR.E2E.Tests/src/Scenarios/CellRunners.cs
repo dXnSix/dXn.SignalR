@@ -63,8 +63,9 @@ public static partial class CellExecution
   public static Dictionary<string, string> ScenarioVariables(AspireEnvironment environment, E2ECell cell)
   {
     Dictionary<string, string> variables = CellVariables(cell);
-    variables["DXN_SIGNALR_E2E_SERVICE_URL"] = Origin(environment.ServiceUrl);
-    variables["DXN_SIGNALR_E2E_TLS_URL"] = Origin(environment.TlsServiceUrl);
+    variables["DXN_SIGNALR_E2E_SERVER"] = cell.Server;
+    variables["DXN_SIGNALR_E2E_SERVICE_URL"] = Origin(environment.ServiceUrlFor(cell.Server));
+    variables["DXN_SIGNALR_E2E_TLS_URL"] = Origin(environment.TlsServiceUrlFor(cell.Server));
     variables["DXN_SIGNALR_E2E_H2C_URL"] = Origin(environment.H2cServiceUrl);
     variables["DXN_SIGNALR_E2E_HTTP1_TLS_URL"] = Origin(environment.Http1TlsServiceUrl);
     if(environment.Http3ServiceUrl is { } http3)
@@ -73,7 +74,7 @@ public static partial class CellExecution
     }
     variables["DXN_SIGNALR_E2E_TLS_CA_PEM_BASE64"] =
       Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(environment.TlsCaPem));
-    variables["DXN_SIGNALR_E2E_UNTRUSTED_TLS_URL"] = Origin(environment.UntrustedTlsUrl);
+    variables["DXN_SIGNALR_E2E_UNTRUSTED_TLS_URL"] = Origin(environment.UntrustedTlsUrlFor(cell.Server));
     variables["DXN_SIGNALR_E2E_CLIENT_CERT_PEM_BASE64"] =
       Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(environment.ClientCertificatePem));
     variables["DXN_SIGNALR_E2E_CLIENT_KEY_PEM_BASE64"] =

@@ -44,24 +44,126 @@ if(QuicSupport.IsSupported)
 // (the test runner passes the password as a secret parameter), and `denied.invalid:80` is on its
 // deny list.
 IResourceBuilder<ParameterResource> proxyPassword = builder.AddParameter("test-proxy-password", secret: true);
-builder
-  .AddProject<Projects.dXn_SignalR_TestProxy>(
-    "test-proxy",
-    options => options.ExcludeLaunchProfile = true)
-  .WithHttpEndpoint(name: "http")
-  .WithEnvironment("TestProxy__User", "dxn")
-  .WithEnvironment("TestProxy__Password", proxyPassword)
-  .WithEnvironment("TestProxy__Deny", "denied.invalid:80")
-  // The run's test certificate for the TLS listener of `https://` proxies (proxy-https).
-  .WithEnvironment("TestProxy__CertificatePath", certificates.ServerCertificate)
-  .WithEnvironment("TestProxy__KeyPath", certificates.ServerKey)
-  // Tunnels to the service's allocated ports go straight to the ports it listens on (which it
-  // reports at /e2e/listening), past Aspire's own endpoint proxy, so the service sees this proxy's
-  // tunnels as its peers.
-  .WithEnvironment("TestProxy__Service", service.GetEndpoint("http"))
-  .WithEnvironment("TestProxy__ServicePorts__http", service.GetEndpoint("http").Property(EndpointProperty.Port))
-  .WithEnvironment("TestProxy__ServicePorts__https", service.GetEndpoint("https").Property(EndpointProperty.Port))
-  .WithHttpHealthCheck("/health", endpointName: "http");
+  builder
+    .AddProject<Projects.dXn_SignalR_TestProxy>(
+      "test-proxy",
+      options => options.ExcludeLaunchProfile = true)
+    .WithHttpEndpoint(name: "http")
+    .WithEnvironment("TestProxy__User", "dxn")
+    .WithEnvironment("TestProxy__Password", proxyPassword)
+    .WithEnvironment("TestProxy__Deny", "denied.invalid:80")
+    // The run's test certificate for the TLS listener of `https://` proxies (proxy-https).
+    .WithEnvironment("TestProxy__CertificatePath", certificates.ServerCertificate)
+    .WithEnvironment("TestProxy__KeyPath", certificates.ServerKey)
+    // Tunnels to the service's allocated ports go straight to the ports it listens on (which it
+    // reports at /e2e/listening), past Aspire's own endpoint proxy, so the service sees this proxy's
+    // tunnels as its peers.
+    .WithEnvironment("TestProxy__Service", service.GetEndpoint("http"))
+    .WithEnvironment("TestProxy__ServicePorts__http", service.GetEndpoint("http").Property(EndpointProperty.Port))
+    .WithEnvironment("TestProxy__ServicePorts__https", service.GetEndpoint("https").Property(EndpointProperty.Port))
+    .WithHttpHealthCheck("/health", endpointName: "http");
+
+bool IsServerEnabled(string serverName, bool defaultValue)
+{
+  bool? configured = builder.Configuration.GetValue<bool?>($"Servers:{serverName}");
+  if(configured is { } explicitValue)
+  {
+    return explicitValue;
+  }
+
+  string? env = Environment.GetEnvironmentVariable("DXN_SIGNALR_E2E_SERVERS");
+  if(string.IsNullOrWhiteSpace(env))
+  {
+    return defaultValue;
+  }
+
+  string[] tokens = env.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+  return tokens.Any(token =>
+    token.Equals("all", StringComparison.OrdinalIgnoreCase)
+    || token.Equals(serverName, StringComparison.OrdinalIgnoreCase));
+}
+
+// Standalone Rust Tokio SignalR test server (`tests/rust-test-server`), activated when
+// `Servers:Rust=true` or `DXN_SIGNALR_E2E_SERVERS` includes `rust`.
+if(IsServerEnabled("rust", defaultValue: false))
+{
+  string rustServerTarget = Path.Combine(repositoryRoot, "artifacts-temp", "rust-test-server-target");
+  string rustServerExecutable = Path.Combine(
+    rustServerTarget,
+    "debug",
+    OperatingSystem.IsWindows() ? "dxn-signalr-rust-test-server.exe" : "dxn-signalr-rust-test-server");
+
+  IResourceBuilder<ExecutableResource> rustServerBuild = builder.AddExecutable(
+    "rust-signalr-build",
+    "cargo",
+    repositoryRoot,
+    "build",
+    "--manifest-path",
+    "tests/rust-test-server/Cargo.toml",
+    "--target-dir",
+    rustServerTarget);
+
+  builder
+    .AddExecutable("rust-signalr-test-service", rustServerExecutable, repositoryRoot)
+    .WithHttpEndpoint(name: "http", env: "PORT")
+    .WithHttpsEndpoint(name: "https", env: "HTTPS_PORT")
+    .WithEnvironment("TestTls__CertificatePath", certificates.ServerCertificate)
+    .WithEnvironment("TestTls__KeyPath", certificates.ServerKey)
+    .WithEnvironment("TestTls__CaPath", certificates.CaCertificate)
+    .WithEnvironment("TestTls__UntrustedCertificatePath", certificates.UntrustedServerCertificate)
+    .WithEnvironment("TestTls__UntrustedKeyPath", certificates.UntrustedServerKey)
+    .WithHttpHealthCheck("/health", endpointName: "http")
+    .WaitForCompletion(rustServerBuild);
+}
+
+// Cloudflare Workers & Durable Objects test fixture (`tests/cloudflare-fixture`) served locally by
+// `wrangler dev`, activated when `Servers:Cloudflare=true` or `DXN_SIGNALR_E2E_SERVERS` includes
+// `cloudflare`.
+if(IsServerEnabled("cloudflare", defaultValue: false))
+{
+  string workerBuildVersion = WorkerBuildToolchain.ResolveVersion(repositoryRoot);
+  string workerBuildRoot = WorkerBuildToolchain.ToolRoot(repositoryRoot, workerBuildVersion);
+  string workerBuildExecutable = WorkerBuildToolchain.ExecutablePath(workerBuildRoot);
+  IResourceBuilder<ExecutableResource> workerBuildCli = File.Exists(workerBuildExecutable)
+    ? builder.AddExecutable("worker-build-cli", workerBuildExecutable, repositoryRoot, "--version")
+    : builder.AddExecutable(
+      "worker-build-cli",
+      "cargo",
+      repositoryRoot,
+      WorkerBuildToolchain.InstallArguments(workerBuildVersion, workerBuildRoot));
+  workerBuildCli.WithEnvironment("DXN_SIGNALR_WORKER_BUILD_VERSION", workerBuildVersion);
+
+  IResourceBuilder<ExecutableResource> cfFixtureBuild = builder
+    .AddExecutable(
+      "cf-fixture-build",
+      workerBuildExecutable,
+      Path.Combine(repositoryRoot, WorkerBuildToolchain.FixtureDirectory),
+      "--release")
+    .WaitForCompletion(workerBuildCli);
+
+  IResourceBuilder<ExecutableResource> cfService = builder
+    .AddExecutable(
+      "cf-signalr-test-service",
+      "node",
+      Path.Combine(repositoryRoot, "tools-node"))
+    .WithHttpEndpoint(name: "http")
+    .WithHttpHealthCheck("/health", endpointName: "http")
+    .WaitForCompletion(cfFixtureBuild);
+
+  EndpointReference cfHttpEndpoint = cfService.GetEndpoint("http");
+  cfService.WithArgs(context =>
+  {
+    context.Args.Add(WorkerBuildToolchain.WranglerEntryPoint(repositoryRoot));
+    context.Args.Add("dev");
+    context.Args.Add("--config");
+    context.Args.Add(WorkerBuildToolchain.WranglerConfigFromToolsNode);
+    context.Args.Add("--port");
+    context.Args.Add(cfHttpEndpoint.Property(EndpointProperty.TargetPort));
+    context.Args.Add("--ip");
+    context.Args.Add("127.0.0.1");
+    context.Args.Add("--local");
+  });
+}
 
 // Native-only runs disable the browser fixture to skip the WASM build.
 if(builder.Configuration.GetValue("Fixture:Enabled", true))
