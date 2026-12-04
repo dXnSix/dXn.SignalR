@@ -330,7 +330,7 @@ impl CloudflareHubContext {
             HubContextTarget::GlobalCoordinator => {
                 match self
                     .client
-                    .dispatch_to_coordinator(CoordinatorCommand::Fanout(command))
+                    .dispatch_to_coordinator(CoordinatorCommand::Fanout { command })
                     .await?
                 {
                     CoordinatorResponse::Ok | CoordinatorResponse::Shards { .. } => {

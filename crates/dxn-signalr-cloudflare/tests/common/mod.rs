@@ -749,6 +749,9 @@ impl DoShardClient for MockMultiShardCluster {
     ) -> BoxFuture<'a, Result<HubControlResponse, CloudflareError>> {
         Box::pin(async move {
             self.published_messages.fetch_add(1, Ordering::SeqCst);
+            // Round-trip through JSON to mirror real `WorkerShardClient::post_json` wire semantics!
+            let wire = serde_json::to_string(&command)?;
+            let decoded_cmd: HubControlCommand = serde_json::from_str(&wire)?;
             let target = {
                 let g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
                 g.shards.get(shard_id).cloned()
@@ -756,7 +759,9 @@ impl DoShardClient for MockMultiShardCluster {
             let Some(target) = target else {
                 return Ok(HubControlResponse::ConnectionNotFound);
             };
-            target.handle_internal_dispatch(command).await
+            let resp = target.handle_internal_dispatch(decoded_cmd).await?;
+            let resp_wire = serde_json::to_string(&resp)?;
+            serde_json::from_str(&resp_wire).map_err(CloudflareError::from)
         })
     }
 
@@ -766,6 +771,9 @@ impl DoShardClient for MockMultiShardCluster {
     ) -> BoxFuture<'a, Result<CoordinatorResponse, CloudflareError>> {
         Box::pin(async move {
             self.published_messages.fetch_add(1, Ordering::SeqCst);
+            // Round-trip through JSON to mirror real `WorkerShardClient::post_json` wire semantics!
+            let wire = serde_json::to_string(&command)?;
+            let command: CoordinatorCommand = serde_json::from_str(&wire)?;
             // Reconstruct a lightweight handle over coordinator's surviving SQLite + fanout client
             // so we never hold the cluster mutex across an `.await`!
             let (coord_state, has_fanout) = {
@@ -779,7 +787,7 @@ impl DoShardClient for MockMultiShardCluster {
                 None
             };
             // For `Fanout`, resolve target shards via coordinator SQLite first, then dispatch!
-            if let CoordinatorCommand::Fanout(cmd) = command {
+            if let CoordinatorCommand::Fanout { command: cmd } = command {
                 let coord = SignalRCoordinatorCore::new(coord_state, client)?;
                 let shards = match &cmd {
                     HubControlCommand::SendAll { .. } | HubControlCommand::SendAllExcept { .. } => {
@@ -842,7 +850,9 @@ impl DoShardClient for MockMultiShardCluster {
             }
 
             let coord = SignalRCoordinatorCore::new(coord_state, None)?;
-            coord.handle_command(command).await
+            let resp = coord.handle_command(command).await?;
+            let resp_wire = serde_json::to_string(&resp)?;
+            serde_json::from_str(&resp_wire).map_err(CloudflareError::from)
         })
     }
 }

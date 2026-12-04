@@ -14,10 +14,11 @@ use std::sync::Arc;
 
 use common::{MockDoHost, MockDoState, MockMultiShardCluster, MockWebSocket};
 use dxn_signalr_cloudflare::{
-    CloudflareError, CloudflareHubContext, CloudflareHubOptions, ConnectionTokenSigner, CorsConfig,
-    DoState, DoWebSocket, EdgeHttpRequest, EdgeRouteAction, EdgeWorkerRouter, JwtHs256Validator,
-    PathPartitionShardRouter, SignalRHubDoCore, SingleShardRouter, StaticBearerValidator,
-    StickyPoolShardRouter, HEADER_CONNECTION_ID, HEADER_USER_ID, MAX_ATTACHMENT_BYTES,
+    CloudflareError, CloudflareHubContext, CloudflareHubOptions, ConnectionTokenSigner,
+    CoordinatorCommand, CorsConfig, DoState, DoWebSocket, EdgeHttpRequest, EdgeRouteAction,
+    EdgeWorkerRouter, HubControlCommand, JwtHs256Validator, PathPartitionShardRouter,
+    SignalRHubDoCore, SingleShardRouter, StaticBearerValidator, StickyPoolShardRouter,
+    WireCompletionOutcome, HEADER_CONNECTION_ID, HEADER_USER_ID, MAX_ATTACHMENT_BYTES,
     MAX_AUTO_RESPONSE_CHARS, MAX_WS_TAGS, MAX_WS_TAG_LEN,
 };
 use dxn_signalr_protocol::{NegotiatePayload, NegotiateProtocol};
@@ -512,4 +513,48 @@ fn streaming_and_multi_protocol_broadcast_work_in_do_core() {
             "expected SumStream result 30, got {sum_frame:?}"
         );
     });
+}
+
+#[test]
+fn coordinator_fanout_and_control_commands_json_round_trip() {
+    let fanout = CoordinatorCommand::Fanout {
+        command: HubControlCommand::SendAll {
+            method: "ReceiveBroadcast".to_string(),
+            args: vec![EncodedArg::from("global-fanout")],
+        },
+    };
+    let wire = serde_json::to_string(&fanout).expect("serialize CoordinatorCommand::Fanout");
+    let parsed_val: serde_json::Value = serde_json::from_str(&wire).expect("valid JSON");
+    assert_eq!(parsed_val["cmd"], serde_json::json!("fanout"));
+    assert_eq!(parsed_val["command"]["cmd"], serde_json::json!("send_all"));
+    assert_eq!(
+        parsed_val["command"]["method"],
+        serde_json::json!("ReceiveBroadcast")
+    );
+    let round_tripped: CoordinatorCommand =
+        serde_json::from_str(&wire).expect("deserialize CoordinatorCommand::Fanout");
+    assert!(matches!(
+        round_tripped,
+        CoordinatorCommand::Fanout {
+            command: HubControlCommand::SendAll { ref method, ref args }
+        } if method == "ReceiveBroadcast" && args == &[EncodedArg::from("global-fanout")]
+    ));
+
+    let deliver = HubControlCommand::DeliverClientResult {
+        conn_id: "c1".to_string(),
+        invocation_id: "inv-1".to_string(),
+        outcome: WireCompletionOutcome::JsonResult {
+            raw_json: "42".to_string(),
+        },
+    };
+    let deliver_wire = serde_json::to_string(&deliver).expect("serialize DeliverClientResult");
+    let deliver_rt: HubControlCommand =
+        serde_json::from_str(&deliver_wire).expect("deserialize DeliverClientResult");
+    assert!(matches!(
+        deliver_rt,
+        HubControlCommand::DeliverClientResult {
+            outcome: WireCompletionOutcome::JsonResult { ref raw_json },
+            ..
+        } if raw_json == "42"
+    ));
 }
