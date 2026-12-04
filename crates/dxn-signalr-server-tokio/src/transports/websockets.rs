@@ -132,6 +132,30 @@ impl WebSocketsTransport {
         }
     }
 
+    /// Formats the SignalR client `User-Agent` header matching ASP.NET Core's
+    /// `Constants.ConstructUserAgent`.
+    pub fn construct_user_agent(
+        major: u32,
+        minor: u32,
+        detailed_version: &str,
+        os: &str,
+        runtime: &str,
+        runtime_version: &str,
+    ) -> String {
+        let detailed = if detailed_version.is_empty() {
+            "Unknown Version"
+        } else {
+            detailed_version
+        };
+        let os_str = if os.is_empty() { "Unknown OS" } else { os };
+        let rt_ver = if runtime_version.is_empty() {
+            "Unknown Runtime Version"
+        } else {
+            runtime_version
+        };
+        format!("Microsoft SignalR/{major}.{minor} ({detailed}; {os_str}; {runtime}; {rt_ver})")
+    }
+
     /// Pumps a live upgraded `tokio-websockets` server stream bidirectionally against
     /// `connection`, honoring `close_timeout`, `TransferFormat`, and stateful reconnect
     /// cancellation.

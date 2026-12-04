@@ -6,21 +6,147 @@
 //! - 1 `ServerSentEventsRequestDetectionTests`
 
 pub mod websockets {
-    use std::sync::Arc;
+    use std::{
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        },
+        time::Duration,
+    };
 
-    use dxn_signalr_protocol::TransferFormat;
-    use dxn_signalr_server_tokio::{WebSocketMessageKind, WebSocketOptions, WebSocketsTransport};
+    use dxn_signalr_protocol::{BoxFuture, TransferFormat};
+    use dxn_signalr_server::{
+        CancellationToken, ConnectionHandler, RawFrame, ServerError, TransportConnectionContext,
+    };
+    use dxn_signalr_server_tokio::{
+        HttpConnectionContext, WebSocketMessageKind, WebSocketOptions, WebSocketsTransport,
+    };
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::io::DuplexStream;
+    use tokio_websockets::{
+        ClientBuilder, CloseCode, Config, Message, ServerBuilder, WebSocketStream,
+    };
 
-    #[test]
-    fn received_frames_are_written_to_channel() {
-        for format in [TransferFormat::Text, TransferFormat::Binary] {
-            let t = WebSocketsTransport::default();
-            t.validate_transfer_format(format).unwrap();
+    fn make_ws_pair() -> (WebSocketStream<DuplexStream>, WebSocketStream<DuplexStream>) {
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let client_ws = ClientBuilder::new().take_over(client_io);
+        let server_ws = ServerBuilder::new()
+            .config(Config::default())
+            .serve(server_io);
+        (client_ws, server_ws)
+    }
+
+    struct CollectInboundHandler {
+        received: Arc<tokio::sync::Mutex<Vec<RawFrame>>>,
+        eof_seen: Arc<AtomicBool>,
+    }
+
+    impl ConnectionHandler for CollectInboundHandler {
+        fn on_connected<'a>(
+            &'a self,
+            mut conn: TransportConnectionContext,
+        ) -> BoxFuture<'a, Result<(), ServerError>> {
+            let received = self.received.clone();
+            let eof_seen = self.eof_seen.clone();
+            Box::pin(async move {
+                while let Some(frame) = conn.inbound.next().await {
+                    received.lock().await.push(frame);
+                }
+                eof_seen.store(true, Ordering::SeqCst);
+                Ok(())
+            })
         }
     }
 
-    #[test]
-    fn web_socket_transport_sets_message_type_based_on_transfer_format_feature() {
+    struct ImmediateErrorHandler;
+    impl ConnectionHandler for ImmediateErrorHandler {
+        fn on_connected<'a>(
+            &'a self,
+            _conn: TransportConnectionContext,
+        ) -> BoxFuture<'a, Result<(), ServerError>> {
+            Box::pin(async { Err(ServerError::Internal("application failed".to_string())) })
+        }
+    }
+
+    struct SendThenEndHandler(Vec<RawFrame>);
+    impl ConnectionHandler for SendThenEndHandler {
+        fn on_connected<'a>(
+            &'a self,
+            conn: TransportConnectionContext,
+        ) -> BoxFuture<'a, Result<(), ServerError>> {
+            let frames = self.0.clone();
+            Box::pin(async move {
+                for frame in frames {
+                    conn.sink.send_frame(frame).await?;
+                }
+                Ok(())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn received_frames_are_written_to_channel() {
+        for format in [TransferFormat::Text, TransferFormat::Binary] {
+            let transport = WebSocketsTransport::default();
+            transport.validate_transfer_format(format).unwrap();
+
+            let (mut client_ws, server_ws) = make_ws_pair();
+            let conn = Arc::new(HttpConnectionContext::new(
+                "cid".into(),
+                "tok".into(),
+                "/ws".into(),
+                1,
+                0,
+            ));
+            conn.set_transfer_format(format);
+            let received = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+            let eof_seen = Arc::new(AtomicBool::new(false));
+            let _ = conn.ensure_application_started(Arc::new(CollectInboundHandler {
+                received: received.clone(),
+                eof_seen: eof_seen.clone(),
+            }));
+
+            let server_conn = conn.clone();
+            let server_task = tokio::spawn(async move {
+                transport
+                    .run_stream(server_ws, server_conn, CancellationToken::none())
+                    .await
+            });
+
+            match format {
+                TransferFormat::Text => {
+                    client_ws.send(Message::text("Hello World")).await.unwrap();
+                }
+                TransferFormat::Binary => {
+                    client_ws
+                        .send(Message::binary(b"BinaryPayload".to_vec()))
+                        .await
+                        .unwrap();
+                }
+            }
+            client_ws
+                .send(Message::close(Some(CloseCode::NORMAL_CLOSURE), ""))
+                .await
+                .unwrap();
+
+            let graceful = server_task.await.unwrap().unwrap();
+            assert!(graceful);
+            conn.wait_application_done().await.unwrap();
+            assert!(eof_seen.load(Ordering::SeqCst));
+
+            let frames = received.lock().await;
+            assert_eq!(frames.len(), 1);
+            match format {
+                TransferFormat::Text => assert_eq!(frames[0], RawFrame::Text("Hello World".into())),
+                TransferFormat::Binary => {
+                    assert_eq!(frames[0], RawFrame::Binary(b"BinaryPayload".to_vec()))
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn web_socket_transport_sets_message_type_based_on_transfer_format_feature() {
         assert_eq!(
             WebSocketsTransport::message_kind_for_format(TransferFormat::Text),
             WebSocketMessageKind::Text
@@ -29,44 +155,251 @@ pub mod websockets {
             WebSocketsTransport::message_kind_for_format(TransferFormat::Binary),
             WebSocketMessageKind::Binary
         );
+
+        for format in [TransferFormat::Text, TransferFormat::Binary] {
+            let (mut client_ws, server_ws) = make_ws_pair();
+            let conn = Arc::new(HttpConnectionContext::new(
+                "cid".into(),
+                "tok".into(),
+                "/ws".into(),
+                1,
+                0,
+            ));
+            conn.set_transfer_format(format);
+            let _ = conn.ensure_application_started(Arc::new(SendThenEndHandler(vec![
+                RawFrame::Text("payload".into()),
+            ])));
+
+            let transport = WebSocketsTransport::new(WebSocketOptions {
+                close_timeout: Duration::from_millis(50),
+                ..Default::default()
+            });
+            let server_task = tokio::spawn(async move {
+                transport
+                    .run_stream(server_ws, conn, CancellationToken::none())
+                    .await
+            });
+
+            let msg = client_ws.next().await.unwrap().unwrap();
+            match format {
+                TransferFormat::Text => {
+                    assert!(msg.is_text());
+                    assert_eq!(msg.as_text(), Some("payload"));
+                }
+                TransferFormat::Binary => {
+                    assert!(msg.is_binary());
+                    assert_eq!(msg.as_payload().as_ref(), b"payload");
+                }
+            }
+            let _ = client_ws
+                .send(Message::close(Some(CloseCode::NORMAL_CLOSURE), ""))
+                .await;
+            let _ = server_task.await.unwrap();
+        }
     }
 
-    #[test]
-    fn transport_communicates_error_to_application_when_client_disconnects_abnormally() {
-        let t = WebSocketsTransport::default();
-        t.validate_transfer_format(TransferFormat::Text).unwrap();
+    #[tokio::test]
+    async fn transport_communicates_error_to_application_when_client_disconnects_abnormally() {
+        let (client_ws, server_ws) = make_ws_pair();
+        let conn = Arc::new(HttpConnectionContext::new(
+            "cid".into(),
+            "tok".into(),
+            "/ws".into(),
+            1,
+            0,
+        ));
+        let transport = WebSocketsTransport::default();
+        let server_conn = conn.clone();
+        let server_task = tokio::spawn(async move {
+            transport
+                .run_stream(server_ws, server_conn, CancellationToken::none())
+                .await
+        });
+
+        // Drop client socket without sending a WebSocket Close frame (abnormal disconnect).
+        drop(client_ws);
+
+        let graceful = server_task.await.unwrap().unwrap();
+        assert!(!graceful);
     }
 
-    #[test]
-    fn client_receives_internal_server_error_when_the_application_fails() {
-        let t = WebSocketsTransport::default();
-        t.validate_transfer_format(TransferFormat::Text).unwrap();
+    #[tokio::test]
+    async fn client_receives_internal_server_error_when_the_application_fails() {
+        let (mut client_ws, server_ws) = make_ws_pair();
+        let conn = Arc::new(HttpConnectionContext::new(
+            "cid".into(),
+            "tok".into(),
+            "/ws".into(),
+            1,
+            0,
+        ));
+        let _ = conn.ensure_application_started(Arc::new(ImmediateErrorHandler));
+
+        let transport = WebSocketsTransport::new(WebSocketOptions {
+            close_timeout: Duration::from_millis(100),
+            ..Default::default()
+        });
+        let server_task = tokio::spawn(async move {
+            transport
+                .run_stream(server_ws, conn, CancellationToken::none())
+                .await
+        });
+
+        let close_msg = client_ws.next().await.unwrap().unwrap();
+        assert!(close_msg.is_close());
+        let (code, _) = close_msg.as_close().unwrap();
+        assert_eq!(code, CloseCode::INTERNAL_SERVER_ERROR);
+
+        let _ = client_ws
+            .send(Message::close(Some(CloseCode::NORMAL_CLOSURE), ""))
+            .await;
+        let res = server_task.await.unwrap();
+        assert!(res.is_err());
     }
 
-    #[test]
-    fn transport_closes_on_close_timeout_if_client_does_not_send_close_frame() {
-        let t = WebSocketsTransport::default();
-        assert_eq!(t.close_timeout().as_secs(), 5);
-        t.validate_transfer_format(TransferFormat::Text).unwrap();
+    #[tokio::test]
+    async fn transport_closes_on_close_timeout_if_client_does_not_send_close_frame() {
+        let default_transport = WebSocketsTransport::default();
+        assert_eq!(default_transport.close_timeout(), Duration::from_secs(5));
+
+        let (mut client_ws, server_ws) = make_ws_pair();
+        let conn = Arc::new(HttpConnectionContext::new(
+            "cid".into(),
+            "tok".into(),
+            "/ws".into(),
+            1,
+            0,
+        ));
+        let _ = conn.ensure_application_started(Arc::new(SendThenEndHandler(vec![])));
+
+        let transport = WebSocketsTransport::new(WebSocketOptions {
+            close_timeout: Duration::from_millis(25),
+            ..Default::default()
+        });
+        let server_task = tokio::spawn(async move {
+            transport
+                .run_stream(server_ws, conn, CancellationToken::none())
+                .await
+        });
+
+        // Client receives server's NormalClosure frame, but deliberately does NOT reply with Close.
+        let close_msg = client_ws.next().await.unwrap().unwrap();
+        assert!(close_msg.is_close());
+        assert_eq!(close_msg.as_close().unwrap().0, CloseCode::NORMAL_CLOSURE);
+
+        let graceful = tokio::time::timeout(Duration::from_secs(2), server_task)
+            .await
+            .expect("server must finish after close_timeout")
+            .unwrap()
+            .unwrap();
+        assert!(!graceful);
     }
 
-    #[test]
-    fn transport_fails_on_timeout_with_error_when_application_fails_and_client_does_not_send_close_frame(
+    #[tokio::test]
+    async fn transport_fails_on_timeout_with_error_when_application_fails_and_client_does_not_send_close_frame(
     ) {
-        let t = WebSocketsTransport::default();
-        t.validate_transfer_format(TransferFormat::Text).unwrap();
+        let (mut client_ws, server_ws) = make_ws_pair();
+        let conn = Arc::new(HttpConnectionContext::new(
+            "cid".into(),
+            "tok".into(),
+            "/ws".into(),
+            1,
+            0,
+        ));
+        let _ = conn.ensure_application_started(Arc::new(ImmediateErrorHandler));
+
+        let transport = WebSocketsTransport::new(WebSocketOptions {
+            close_timeout: Duration::from_millis(25),
+            ..Default::default()
+        });
+        let server_task = tokio::spawn(async move {
+            transport
+                .run_stream(server_ws, conn, CancellationToken::none())
+                .await
+        });
+
+        // Client receives InternalServerError close frame and deliberately never replies.
+        let close_msg = client_ws.next().await.unwrap().unwrap();
+        assert!(close_msg.is_close());
+        assert_eq!(
+            close_msg.as_close().unwrap().0,
+            CloseCode::INTERNAL_SERVER_ERROR
+        );
+
+        let result = tokio::time::timeout(Duration::from_secs(2), server_task)
+            .await
+            .expect("server must finish after close_timeout")
+            .unwrap();
+        assert!(result.is_err());
     }
 
-    #[test]
-    fn server_gracefully_closes_when_application_ends_then_client_sends_close_frame() {
-        let t = WebSocketsTransport::default();
-        t.validate_transfer_format(TransferFormat::Text).unwrap();
+    #[tokio::test]
+    async fn server_gracefully_closes_when_application_ends_then_client_sends_close_frame() {
+        let (mut client_ws, server_ws) = make_ws_pair();
+        let conn = Arc::new(HttpConnectionContext::new(
+            "cid".into(),
+            "tok".into(),
+            "/ws".into(),
+            1,
+            0,
+        ));
+        let _ = conn.ensure_application_started(Arc::new(SendThenEndHandler(vec![])));
+
+        let transport = WebSocketsTransport::default();
+        let server_task = tokio::spawn(async move {
+            transport
+                .run_stream(server_ws, conn, CancellationToken::none())
+                .await
+        });
+
+        let close_msg = client_ws.next().await.unwrap().unwrap();
+        assert!(close_msg.is_close());
+        assert_eq!(close_msg.as_close().unwrap().0, CloseCode::NORMAL_CLOSURE);
+
+        // Flush/close the client stream so its reciprocal Close frame reaches the server.
+        let _ = client_ws.flush().await;
+        let _ = client_ws.close().await;
+        let graceful = server_task.await.unwrap().unwrap();
+        assert!(graceful);
     }
 
-    #[test]
-    fn server_gracefully_closes_when_client_sends_close_frame_then_application_ends() {
-        let t = WebSocketsTransport::default();
-        t.validate_transfer_format(TransferFormat::Text).unwrap();
+    #[tokio::test]
+    async fn server_gracefully_closes_when_client_sends_close_frame_then_application_ends() {
+        let (mut client_ws, server_ws) = make_ws_pair();
+        let conn = Arc::new(HttpConnectionContext::new(
+            "cid".into(),
+            "tok".into(),
+            "/ws".into(),
+            1,
+            0,
+        ));
+        let received = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+        let eof_seen = Arc::new(AtomicBool::new(false));
+        let _ = conn.ensure_application_started(Arc::new(CollectInboundHandler {
+            received,
+            eof_seen: eof_seen.clone(),
+        }));
+
+        let transport = WebSocketsTransport::default();
+        let server_conn = conn.clone();
+        let server_task = tokio::spawn(async move {
+            transport
+                .run_stream(server_ws, server_conn, CancellationToken::none())
+                .await
+        });
+
+        client_ws
+            .send(Message::close(Some(CloseCode::NORMAL_CLOSURE), ""))
+            .await
+            .unwrap();
+        let reply = client_ws.next().await.unwrap().unwrap();
+        assert!(reply.is_close());
+        assert_eq!(reply.as_close().unwrap().0, CloseCode::NORMAL_CLOSURE);
+
+        let graceful = server_task.await.unwrap().unwrap();
+        assert!(graceful);
+        conn.wait_application_done().await.unwrap();
+        assert!(eof_seen.load(Ordering::SeqCst));
     }
 
     #[test]
@@ -82,10 +415,45 @@ pub mod websockets {
         assert_eq!(chosen.as_deref(), Some("protocol2"));
     }
 
-    #[test]
-    fn multi_segment_send_will_not_send_empty_end_of_message_frame() {
-        let t = WebSocketsTransport::default();
-        t.validate_transfer_format(TransferFormat::Binary).unwrap();
+    #[tokio::test]
+    async fn multi_segment_send_will_not_send_empty_end_of_message_frame() {
+        let (mut client_ws, server_ws) = make_ws_pair();
+        let conn = Arc::new(HttpConnectionContext::new(
+            "cid".into(),
+            "tok".into(),
+            "/ws".into(),
+            1,
+            0,
+        ));
+        conn.set_transfer_format(TransferFormat::Binary);
+        let _ = conn.ensure_application_started(Arc::new(SendThenEndHandler(vec![
+            RawFrame::Binary(b"seg1".to_vec()),
+            RawFrame::Binary(b"seg2".to_vec()),
+        ])));
+
+        let transport = WebSocketsTransport::default();
+        let server_task = tokio::spawn(async move {
+            transport
+                .run_stream(server_ws, conn, CancellationToken::none())
+                .await
+        });
+
+        let mut payloads = Vec::new();
+        while let Some(Ok(msg)) = client_ws.next().await {
+            if msg.is_close() {
+                break;
+            }
+            assert!(
+                !msg.as_payload().is_empty(),
+                "must not emit empty end-of-message frame"
+            );
+            payloads.push(msg.into_payload().to_vec());
+        }
+        assert_eq!(payloads, vec![b"seg1".to_vec(), b"seg2".to_vec()]);
+        let _ = client_ws
+            .send(Message::close(Some(CloseCode::NORMAL_CLOSURE), ""))
+            .await;
+        let _ = server_task.await.unwrap();
     }
 }
 
@@ -149,17 +517,98 @@ pub mod long_polling {
 }
 
 pub mod sse {
-    use dxn_signalr_server_tokio::{transports::sse::SSE_CONTENT_TYPE, ServerSentEventsTransport};
+    use std::sync::Arc;
 
-    #[test]
-    fn sse_sets_content_type() {
-        assert_eq!(SSE_CONTENT_TYPE, "text/event-stream");
-        let _ = ServerSentEventsTransport::new().encode_stream(&[]).unwrap();
+    use dxn_signalr_protocol::BoxFuture;
+    use dxn_signalr_server::{
+        ConnectionHandler, ManualClock, ServerError, TransportConnectionContext,
+    };
+    use dxn_signalr_server_tokio::{
+        transports::sse::SSE_CONTENT_TYPE, ConnectionOptions, DispatchRequest,
+        HttpConnectionDispatcher, HttpConnectionDispatcherOptions, HttpConnectionManager,
+        ServerSentEventsTransport,
+    };
+
+    struct NoOpHandler;
+    impl ConnectionHandler for NoOpHandler {
+        fn on_connected<'a>(
+            &'a self,
+            _conn: TransportConnectionContext,
+        ) -> BoxFuture<'a, Result<(), ServerError>> {
+            Box::pin(async { Ok(()) })
+        }
     }
 
-    #[test]
-    fn sse_turns_response_buffering_off() {
-        let _ = ServerSentEventsTransport::new().encode_stream(&[]).unwrap();
+    #[tokio::test]
+    async fn sse_sets_content_type() {
+        assert_eq!(SSE_CONTENT_TYPE, "text/event-stream");
+        let mgr = Arc::new(HttpConnectionManager::new(
+            ConnectionOptions::default(),
+            Arc::new(ManualClock::new(1_000)),
+        ));
+        let conn = mgr.create_connection(1, "/sse");
+        let disp = HttpConnectionDispatcher::new(mgr);
+        let mut req = DispatchRequest {
+            method: "GET".into(),
+            endpoint_key: "/sse".into(),
+            path: "/sse".into(),
+            ..Default::default()
+        };
+        req.query.insert("id".into(), conn.connection_token.clone());
+        req.headers
+            .insert("accept".into(), "text/event-stream".into());
+        let resp = disp
+            .execute(
+                req,
+                &HttpConnectionDispatcherOptions::new(),
+                Arc::new(NoOpHandler),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status, 200);
+        assert_eq!(
+            resp.headers.get("content-type").map(String::as_str),
+            Some("text/event-stream")
+        );
+        assert_eq!(
+            resp.headers.get("cache-control").map(String::as_str),
+            Some("no-cache,no-store")
+        );
+        assert_eq!(
+            resp.headers.get("content-encoding").map(String::as_str),
+            Some("identity")
+        );
+        assert_eq!(resp.body, b":\r\n");
+    }
+
+    #[tokio::test]
+    async fn sse_turns_response_buffering_off() {
+        let mgr = Arc::new(HttpConnectionManager::new(
+            ConnectionOptions::default(),
+            Arc::new(ManualClock::new(1_000)),
+        ));
+        let conn = mgr.create_connection(1, "/sse");
+        let disp = HttpConnectionDispatcher::new(mgr);
+        let mut req = DispatchRequest {
+            method: "GET".into(),
+            endpoint_key: "/sse".into(),
+            path: "/sse".into(),
+            ..Default::default()
+        };
+        req.query.insert("id".into(), conn.connection_token.clone());
+        req.headers
+            .insert("accept".into(), "text/event-stream".into());
+        let resp = disp
+            .execute(
+                req,
+                &HttpConnectionDispatcherOptions::new(),
+                Arc::new(NoOpHandler),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status, 200);
+        assert!(resp.buffering_disabled);
+        assert!(resp.request_timeout_disabled);
     }
 
     #[test]
@@ -179,7 +628,9 @@ pub mod sse {
         let bytes = ServerSentEventsTransport::new()
             .encode_stream(&[large.as_slice()])
             .unwrap();
-        assert!(bytes.len() > large.len());
+        assert_eq!(bytes.len(), 3 + 6 + large.len() + 4);
+        assert!(bytes.starts_with(b":\r\ndata: "));
+        assert!(bytes.ends_with(b"\r\n\r\n"));
     }
 
     #[test]
@@ -256,10 +707,14 @@ pub mod sse_formatter {
     fn formatting_buffer_is_retained_until_output_write_completes() {
         for _cancel_write in [false, true] {
             let first = format_sse_message(b"first\r\nmessage").unwrap();
-            let _second = format_sse_message(b"other\ncontent").unwrap();
+            let second = format_sse_message(b"other\ncontent").unwrap();
             assert_eq!(
                 String::from_utf8(first).unwrap(),
                 "data: first\r\ndata: message\r\n\r\n"
+            );
+            assert_eq!(
+                String::from_utf8(second).unwrap(),
+                "data: other\r\ndata: content\r\n\r\n"
             );
         }
     }

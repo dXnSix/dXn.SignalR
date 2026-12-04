@@ -39,7 +39,8 @@ pub use axum::{
     RequestPrincipalExtension, SignalRHyperService,
 };
 pub use dispatcher::{
-    DispatchRequest, DispatchResponse, HttpConnectionDispatcher, PreparedConnection,
+    DispatchRequest, DispatchResponse, HttpActivityFeature, HttpConnectionDispatcher,
+    PreparedConnection,
 };
 pub use manager::{
     ActivePollGuard, ConnectionMetricsSnapshot, HttpConnectionContext, HttpConnectionManager,

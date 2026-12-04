@@ -28,6 +28,14 @@ const HEADER_VALUE_NO_CACHE: &str = "no-cache";
 const HEADER_VALUE_NO_CACHE_NO_STORE: &str = "no-cache, no-store";
 const HEADER_VALUE_EPOCH_DATE: &str = "Thu, 01 Jan 1970 00:00:00 GMT";
 
+/// Activity/telemetry tags attached to long-running SignalR transport connections
+/// (mirrors ASP.NET Core `IHttpActivityFeature` `"http.long_running" = "true"` tag).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HttpActivityFeature {
+    /// Key-value telemetry tags recorded on the HTTP request activity.
+    pub tags: BTreeMap<String, String>,
+}
+
 /// Runtime-independent HTTP request representation consumed by [`HttpConnectionDispatcher`],
 /// allowing both Axum/Hyper adapters and fast in-process unit tests.
 #[derive(Debug, Clone, Default)]
@@ -575,6 +583,7 @@ impl HttpConnectionDispatcher {
 
                     if principal_changed && !stale {
                         if transport == TransportKind::LongPolling
+                            && !options.use_legacy_long_polling_authentication_refresh
                             && !connection.is_user_associated_with_connection(Some(&incoming))
                         {
                             let body = br#"{"error":"authentication_refresh_required"}"#.to_vec();
@@ -634,6 +643,11 @@ impl HttpConnectionDispatcher {
             }
         }
 
+        // Record the long-running HTTP activity tag (matches ASP.NET Core ExecuteAsync).
+        let mut tags = BTreeMap::new();
+        tags.insert("http.long_running".to_string(), "true".to_string());
+        connection.features().set(HttpActivityFeature { tags });
+
         // Configure transport-specific features.
         if transport == TransportKind::LongPolling {
             connection.features().set(InherentKeepAliveFeature {
@@ -688,12 +702,15 @@ impl HttpConnectionDispatcher {
         connection: Arc<HttpConnectionContext>,
         handler: Arc<dyn ConnectionHandler>,
     ) -> Result<DispatchResponse, ServerError> {
-        match connection.status() {
-            HttpConnectionStatus::Active => return Ok(DispatchResponse::plain(409, Vec::new())),
-            HttpConnectionStatus::Disposed => return Ok(DispatchResponse::plain(404, Vec::new())),
-            HttpConnectionStatus::Inactive => {
-                connection.set_status(HttpConnectionStatus::Active);
+        match connection.try_activate() {
+            Ok(()) => {}
+            Err(HttpConnectionStatus::Active) => {
+                return Ok(DispatchResponse::plain(409, Vec::new()))
             }
+            Err(HttpConnectionStatus::Disposed) => {
+                return Ok(DispatchResponse::plain(404, Vec::new()))
+            }
+            Err(HttpConnectionStatus::Inactive) => {}
         }
 
         let _app_done = connection.ensure_application_started(handler);
@@ -740,20 +757,19 @@ impl HttpConnectionDispatcher {
             return Ok(resp);
         }
 
-        match connection.status() {
-            HttpConnectionStatus::Active => {
+        match connection.try_activate() {
+            Ok(()) => {}
+            Err(HttpConnectionStatus::Active) => {
                 let mut resp = DispatchResponse::plain(409, Vec::new());
                 resp.add_no_cache_headers();
                 return Ok(resp);
             }
-            HttpConnectionStatus::Disposed => {
+            Err(HttpConnectionStatus::Disposed) => {
                 let mut resp = DispatchResponse::plain(404, Vec::new());
                 resp.add_no_cache_headers();
                 return Ok(resp);
             }
-            HttpConnectionStatus::Inactive => {
-                connection.set_status(HttpConnectionStatus::Active);
-            }
+            Err(HttpConnectionStatus::Inactive) => {}
         }
 
         let (poll_cancel, _poll_guard) = connection.register_active_poll();
@@ -783,12 +799,20 @@ impl HttpConnectionDispatcher {
         let lp = LongPollingTransport::new(options.long_polling.clone());
         let lp_resp = {
             let mut rx = connection.lock_outbound_rx().await;
-            lp.poll_raw_frames(&mut rx, poll_cancel).await?
+            lp.poll_raw_frames(&mut rx, poll_cancel.clone()).await?
         };
 
         if lp_resp.status == 204 {
-            drop(_poll_guard);
-            let _ = self.manager.dispose_and_remove(&connection, false).await;
+            let superseded = poll_cancel.is_cancelled()
+                && !connection.is_application_completed()
+                && connection.status() != HttpConnectionStatus::Disposed;
+            if superseded {
+                connection.mark_inactive(self.manager.clock().now_epoch_ms());
+                drop(_poll_guard);
+            } else {
+                drop(_poll_guard);
+                let _ = self.manager.dispose_and_remove(&connection, false).await;
+            }
             let mut resp = DispatchResponse::plain(204, Vec::new());
             resp.add_no_cache_headers();
             resp.request_timeout_disabled = true;
@@ -829,15 +853,18 @@ impl HttpConnectionDispatcher {
             return Ok(DispatchResponse::plain(204, Vec::new()));
         }
 
-        match connection.status() {
-            HttpConnectionStatus::Active => return Ok(DispatchResponse::plain(409, Vec::new())),
-            HttpConnectionStatus::Disposed => return Ok(DispatchResponse::plain(404, Vec::new())),
-            HttpConnectionStatus::Inactive => {
-                connection.set_status(HttpConnectionStatus::Active);
+        match connection.try_activate() {
+            Ok(()) => {}
+            Err(HttpConnectionStatus::Active) => {
+                return Ok(DispatchResponse::plain(409, Vec::new()))
             }
+            Err(HttpConnectionStatus::Disposed) => {
+                return Ok(DispatchResponse::plain(404, Vec::new()))
+            }
+            Err(HttpConnectionStatus::Inactive) => {}
         }
 
-        let (_cancel, _poll_guard) = connection.register_active_poll();
+        let (poll_cancel, _poll_guard) = connection.register_active_poll();
         let _app_done = connection.ensure_application_started(handler);
 
         if !request.body.is_empty() {
@@ -850,23 +877,52 @@ impl HttpConnectionDispatcher {
             };
             let _ = connection.write_inbound(frame).await;
         }
-        connection.complete_inbound();
+        if !connection.is_stateful_reconnect_enabled() {
+            connection.complete_inbound();
+        }
+
+        let cancel_notify = Arc::new(tokio::sync::Notify::new());
+        let notify_clone = cancel_notify.clone();
+        poll_cancel.register(move || notify_clone.notify_one());
 
         let mut out_body = Vec::new();
         {
             let mut rx = connection.lock_outbound_rx().await;
-            while let Some(frame) = rx.next().await {
-                let bytes = frame.into_bytes();
-                connection.on_outbound_consumed(bytes.len());
-                out_body.extend_from_slice(&bytes);
+            loop {
+                if poll_cancel.is_cancelled() {
+                    break;
+                }
+                tokio::select! {
+                    biased;
+                    frame = rx.next() => {
+                        match frame {
+                            Some(frame) => {
+                                let bytes = frame.into_bytes();
+                                connection.on_outbound_consumed(bytes.len());
+                                out_body.extend_from_slice(&bytes);
+                            }
+                            None => break,
+                        }
+                    }
+                    _ = cancel_notify.notified() => break,
+                }
             }
         }
 
-        drop(_poll_guard);
-        if !connection.is_stateful_reconnect_enabled() || connection.is_application_completed() {
+        let superseded = poll_cancel.is_cancelled()
+            && !connection.is_application_completed()
+            && connection.status() != HttpConnectionStatus::Disposed;
+        if superseded {
+            connection.mark_inactive(self.manager.clock().now_epoch_ms());
+            drop(_poll_guard);
+        } else if !connection.is_stateful_reconnect_enabled()
+            || connection.is_application_completed()
+        {
+            drop(_poll_guard);
             let _ = self.manager.dispose_and_remove(&connection, true).await;
         } else {
             connection.mark_inactive(self.manager.clock().now_epoch_ms());
+            drop(_poll_guard);
         }
 
         Ok(DispatchResponse {
