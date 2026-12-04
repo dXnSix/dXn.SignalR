@@ -5,7 +5,7 @@ use std::{
     any::{Any, TypeId},
     collections::{BTreeMap, HashMap},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, RwLock,
     },
 };
@@ -268,6 +268,7 @@ pub struct HubConnectionContext {
     connection_id: String,
     user_identifier: RwLock<Option<String>>,
     user: RwLock<ClaimsPrincipal>,
+    auth_refresh_generation: AtomicU64,
     protocol: RwLock<Option<Arc<dyn HubProtocol>>>,
     items: RwLock<BTreeMap<String, serde_json::Value>>,
     features: Arc<FeatureCollection>,
@@ -295,6 +296,7 @@ impl HubConnectionContext {
             connection_id: connection_id.into(),
             user_identifier: RwLock::new(None),
             user: RwLock::new(ClaimsPrincipal::anonymous()),
+            auth_refresh_generation: AtomicU64::new(0),
             protocol: RwLock::new(None),
             items: RwLock::new(BTreeMap::new()),
             features: Arc::new(FeatureCollection::new()),
@@ -340,6 +342,34 @@ impl HubConnectionContext {
     pub fn set_user(&self, principal: ClaimsPrincipal) {
         if let Ok(mut guard) = self.user.write() {
             *guard = principal;
+        }
+    }
+
+    /// Applies an authentication refresh notification with a monotonic `generation` sequence,
+    /// ignoring stale out-of-order notifications (`generation <= current`). Returns `true` if the
+    /// principal was updated.
+    pub fn try_update_user_with_generation(
+        &self,
+        principal: ClaimsPrincipal,
+        generation: u64,
+    ) -> bool {
+        let mut current = self.auth_refresh_generation.load(Ordering::SeqCst);
+        loop {
+            if generation <= current {
+                return false;
+            }
+            match self.auth_refresh_generation.compare_exchange(
+                current,
+                generation,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => {
+                    self.set_user(principal);
+                    return true;
+                }
+                Err(actual) => current = actual,
+            }
         }
     }
 
