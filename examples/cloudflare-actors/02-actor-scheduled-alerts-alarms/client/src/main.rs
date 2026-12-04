@@ -79,6 +79,7 @@ fn parse_endpoint(raw: &str) -> Result<ParsedEndpoint, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = std::env::args().any(|arg| arg == "--once");
     let base_url = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL environment variable is required (set automatically by Aspire AppHost)"
     })?;
@@ -96,17 +97,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     let (alert_tx, mut alert_rx) = mpsc::unbounded_channel::<FiredAlertRecord>();
+    let (hb_tx, mut hb_rx) = mpsc::unbounded_channel::<StatusHeartbeat>();
     let alert_sub =
         client.register_typed("AlertFired", move |_ctx, (alert,): (FiredAlertRecord,)| {
             let _ = alert_tx.send(alert);
         });
 
     let heartbeat_sub =
-        client.register_typed("StatusHeartbeat", |_ctx, (hb,): (StatusHeartbeat,)| {
-            println!(
-                "[client] StatusHeartbeat seq={} channel='{}' cron='{}' sockets={} at {} (id={})",
-                hb.sequence, hb.channel, hb.cron, hb.active_sockets, hb.emitted_at, hb.schedule_id
-            );
+        client.register_typed("StatusHeartbeat", move |_ctx, (hb,): (StatusHeartbeat,)| {
+            let _ = hb_tx.send(hb);
         });
 
     client.start().await?;
@@ -214,12 +213,55 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
     assert!(cancelled);
-    println!("[client] cancelled cron heartbeat '{}'", cron.id);
+    println!(
+        "[client] cancelled initial verification cron heartbeat '{}'",
+        cron.id
+    );
+    println!("[client] PASS: 02-actor-scheduled-alerts-alarms initial verification succeeded.");
+
+    if !run_once {
+        println!(
+            "[client] staying connected as live Rust alert subscriber on channel 'ops' — open {base_url} to schedule delayed/Date/cron alarms! (Ctrl+C to stop)"
+        );
+
+        let mut poll_tick = tokio::time::interval(Duration::from_secs(60));
+        poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let _ = poll_tick.tick().await;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[client] Ctrl+C received; disconnecting alert subscriber...");
+                    break;
+                }
+                Some(fired) = alert_rx.recv() => {
+                    println!(
+                        "[rust-subscriber] AlertFired id={} scheduleId='{}' kind='{}' channel='{}' message='{}' at {}",
+                        fired.id, fired.schedule_id, fired.kind, fired.channel, fired.message, fired.fired_at
+                    );
+                }
+                Some(hb) = hb_rx.recv() => {
+                    println!(
+                        "[rust-subscriber] StatusHeartbeat seq={} channel='{}' cron='{}' sockets={} at {} (id={})",
+                        hb.sequence, hb.channel, hb.cron, hb.active_sockets, hb.emitted_at, hb.schedule_id
+                    );
+                }
+                _ = poll_tick.tick() => {
+                    if let Ok(active) = client.invoke::<Vec<ScheduleSummary>>("ListSchedules".to_string()).await {
+                        println!(
+                            "[client] live heartbeat -> {} active @cloudflare/actors alarm schedule(s) queued",
+                            active.len()
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     alert_sub.unregister();
     heartbeat_sub.unregister();
     client.disconnect();
 
-    println!("[client] PASS: 02-actor-scheduled-alerts-alarms end-to-end verification succeeded.");
+    println!("[client] disconnected cleanly.");
     Ok(())
 }

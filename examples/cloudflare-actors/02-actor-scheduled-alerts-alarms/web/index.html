@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — @cloudflare/actors Multi-Alarm Scheduler</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge-cf">02 · @cloudflare/actors</span>
+        <div>
+          <h1>AlertSchedulerActor — Multi-Alarm Scheduler</h1>
+          <p class="subtitle"><code>this.alarms.schedule</code> (Delay · Date · Cron) · SQLite Migrations · Hibernating SignalR Push</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="status-pill" class="status-pill status-connecting">Connecting…</span>
+        <button id="btn-reconnect" class="btn btn-secondary" type="button">Reconnect</button>
+      </div>
+    </header>
+
+    <section class="metrics-bar">
+      <div class="metric-card">
+        <span class="metric-label">Subscribed Channel</span>
+        <strong id="stat-channel" class="metric-value cyan">ops</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Queued Alarms (<code>getSchedules</code>)</span>
+        <strong id="stat-queued" class="metric-value accent">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">@Persist Alerts Fired</span>
+        <strong id="stat-alerts" class="metric-value emerald">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">@Persist Cron Heartbeats</span>
+        <strong id="stat-heartbeats" class="metric-value violet">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Active Sockets (Browser + Rust)</span>
+        <strong id="stat-sockets" class="metric-value">0</strong>
+      </div>
+    </section>
+
+    <main class="grid-layout">
+      <aside class="sidebar">
+        <section class="card">
+          <h2>Channel Subscription</h2>
+          <form id="subscribe-form" class="inline-form">
+            <input id="input-channel" type="text" value="ops" maxlength="40" required />
+            <button class="btn btn-primary" type="submit">Subscribe</button>
+          </form>
+          <div class="chip-row">
+            <button type="button" class="chip channel-chip" data-channel="ops">ops</button>
+            <button type="button" class="chip channel-chip" data-channel="deploys">deploys</button>
+            <button type="button" class="chip channel-chip" data-channel="billing">billing</button>
+          </div>
+          <p class="hint">
+            The always-running Rust <code>dxn-signalr-client</code> is subscribed to <code>ops</code> and logs
+            every alarm push alongside this UI.
+          </p>
+        </section>
+
+        <section class="card">
+          <h2>1. Delayed Alarm (<code>seconds</code>)</h2>
+          <form id="delayed-form" class="stack">
+            <label class="field">
+              <span>Alert Message</span>
+              <input id="delayed-msg" type="text" value="Latency spike detected in EU-West" required />
+            </label>
+            <label class="field">
+              <span>Delay (seconds, min 2)</span>
+              <input id="delayed-sec" type="number" min="2" max="3600" value="3" required />
+            </label>
+            <button class="btn btn-primary" type="submit">Schedule Delayed Alarm</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>2. Timestamp Alarm (<code>Date</code>)</h2>
+          <form id="timestamp-form" class="stack">
+            <label class="field">
+              <span>Alert Message</span>
+              <input id="ts-msg" type="text" value="Scheduled rollout checkpoint reached" required />
+            </label>
+            <label class="field">
+              <span>Fire Offset (seconds from now, min 2)</span>
+              <input id="ts-sec" type="number" min="2" max="3600" value="5" required />
+            </label>
+            <div id="ts-preview" class="small muted">Target Date: —</div>
+            <button class="btn btn-secondary" type="submit">Schedule Date Alarm</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>3. Recurring Cron Heartbeat (5-field)</h2>
+          <form id="cron-form" class="stack">
+            <label class="field">
+              <span>Cron Expression</span>
+              <input id="cron-expr" type="text" value="* * * * *" placeholder="* * * * *" required />
+            </label>
+            <div class="chip-row">
+              <button type="button" class="chip cron-chip" data-cron="* * * * *">Every 1m</button>
+              <button type="button" class="chip cron-chip" data-cron="*/2 * * * *">Every 2m</button>
+              <button type="button" class="chip cron-chip" data-cron="*/5 * * * *">Every 5m</button>
+            </div>
+            <button class="btn btn-secondary" type="submit">Register Cron Schedule</button>
+          </form>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Live <code>this.alarms.getSchedules()</code> Queue</h2>
+              <p class="small muted">All multiplexed logical alarms backed by SQLite <code>_actor_alarms</code>.</p>
+            </div>
+            <button id="btn-refresh-schedules" class="btn btn-ghost" type="button">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Schedule ID</th>
+                  <th>Mode</th>
+                  <th>Callback</th>
+                  <th>Next Run</th>
+                  <th>Cron</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="schedules-tbody">
+                <tr>
+                  <td colspan="6" class="muted center">Loading schedules…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Live SignalR Alarm &amp; Heartbeat Push Feed</h2>
+              <p class="small muted">
+                Includes SQLite <code>fired_alerts</code> history plus real-time <code>AlertFired</code> &amp;
+                <code>StatusHeartbeat</code> pushes.
+              </p>
+            </div>
+            <button id="btn-reload-history" class="btn btn-ghost" type="button">Reload SQLite History</button>
+          </div>
+          <div id="events-feed" class="events-feed" aria-live="polite"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

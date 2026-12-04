@@ -105,6 +105,7 @@ fn build_room_client(
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = std::env::args().any(|arg| arg == "--once");
     let base_url = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL environment variable is required (set automatically by Aspire AppHost)"
     })?;
@@ -120,6 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (alice_ann_tx, mut alice_ann_rx) = mpsc::unbounded_channel::<CrossRoomAnnouncement>();
     let (bob_ann_tx, mut bob_ann_rx) = mpsc::unbounded_channel::<CrossRoomAnnouncement>();
     let (alice_whisper_tx, mut alice_whisper_rx) = mpsc::unbounded_channel::<RoomWhisper>();
+    let (bob_whisper_tx, mut bob_whisper_rx) = mpsc::unbounded_channel::<RoomWhisper>();
 
     let alice_ann_sub = alice.register_typed(
         "GlobalAnnouncement",
@@ -136,6 +138,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let alice_whisper_sub =
         alice.register_typed("RoomWhisper", move |_ctx, (whisper,): (RoomWhisper,)| {
             let _ = alice_whisper_tx.send(whisper);
+        });
+    let bob_whisper_sub =
+        bob.register_typed("RoomWhisper", move |_ctx, (whisper,): (RoomWhisper,)| {
+            let _ = bob_whisper_tx.send(whisper);
         });
 
     alice.start().await?;
@@ -238,13 +244,96 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         received_whisper.sent_at,
         received_whisper.text
     );
+    println!("[client] PASS: 03-actor-rpc-multi-room-fanout initial verification succeeded.");
+
+    if !run_once {
+        println!(
+            "[client] staying connected as live Rust peers: Alice in '/rooms/alpha' & Bob in '/rooms/beta' — open {base_url} to test cross-room RPC! (Ctrl+C to stop)"
+        );
+
+        let mut presence_tick = tokio::time::interval(Duration::from_secs(60));
+        presence_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let _ = presence_tick.tick().await;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[client] Ctrl+C received; disconnecting Alice and Bob...");
+                    break;
+                }
+                Some(ann) = bob_ann_rx.recv() => {
+                    println!(
+                        "[bob/beta] GlobalAnnouncement from '{}' by '{}': {}",
+                        ann.from_room, ann.sender, ann.text
+                    );
+                    if ann.sender != "alice" && ann.sender != "bob" {
+                        let ack_text = format!(
+                            "Bob (Rust peer in /rooms/beta) received your global broadcast: \"{}\"",
+                            ann.text
+                        );
+                        let _ : Result<WhisperAck, _> = bob
+                            .invoke_with_args("WhisperRoom".to_string(), |args| {
+                                args.argument(&ann.from_room).argument(&ack_text);
+                            })
+                            .await;
+                    }
+                }
+                Some(ann) = alice_ann_rx.recv() => {
+                    println!(
+                        "[alice/alpha] GlobalAnnouncement from '{}' by '{}': {}",
+                        ann.from_room, ann.sender, ann.text
+                    );
+                }
+                Some(whisper) = alice_whisper_rx.recv() => {
+                    println!(
+                        "[alice/alpha] RoomWhisper from '{}' by '{}': {}",
+                        whisper.from_room, whisper.sender, whisper.text
+                    );
+                    if whisper.sender != "alice" && whisper.sender != "bob" {
+                        let reply = format!(
+                            "Alice (Rust peer in /rooms/alpha) got your direct Actor RPC whisper: \"{}\"",
+                            whisper.text
+                        );
+                        let _ : Result<WhisperAck, _> = alice
+                            .invoke_with_args("WhisperRoom".to_string(), |args| {
+                                args.argument(&whisper.from_room).argument(&reply);
+                            })
+                            .await;
+                    }
+                }
+                Some(whisper) = bob_whisper_rx.recv() => {
+                    println!(
+                        "[bob/beta] RoomWhisper from '{}' by '{}': {}",
+                        whisper.from_room, whisper.sender, whisper.text
+                    );
+                    if whisper.sender != "alice" && whisper.sender != "bob" {
+                        let reply = format!(
+                            "Bob (Rust peer in /rooms/beta) got your direct Actor RPC whisper: \"{}\"",
+                            whisper.text
+                        );
+                        let _ : Result<WhisperAck, _> = bob
+                            .invoke_with_args("WhisperRoom".to_string(), |args| {
+                                args.argument(&whisper.from_room).argument(&reply);
+                            })
+                            .await;
+                    }
+                }
+                _ = presence_tick.tick() => {
+                    if let Ok(rooms) = alice.invoke::<Vec<RoomPresenceSummary>>("ListDirectory".to_string()).await {
+                        println!("[client] DirectoryActor live snapshot: {} active room(s)", rooms.len());
+                    }
+                }
+            }
+        }
+    }
 
     alice_ann_sub.unregister();
     bob_ann_sub.unregister();
     alice_whisper_sub.unregister();
+    bob_whisper_sub.unregister();
     alice.disconnect();
     bob.disconnect();
 
-    println!("[client] PASS: 03-actor-rpc-multi-room-fanout end-to-end verification succeeded.");
+    println!("[client] disconnected cleanly.");
     Ok(())
 }

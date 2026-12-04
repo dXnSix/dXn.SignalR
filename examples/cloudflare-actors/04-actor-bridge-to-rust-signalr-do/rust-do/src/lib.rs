@@ -39,8 +39,16 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response
     let path = url.path().to_string();
 
     // 1. Strictly reject public access to internal Durable Object control paths.
+    //    Apply CORS headers so browser probes (e.g. the Order Console UI) receive a readable 403.
     if is_internal_dispatch_path(&path) {
-        return Response::error("Forbidden", 403);
+        let edge_req = from_worker_request(&req).map_err(worker::Error::from)?;
+        let mut resp = if req.method() == Method::Options {
+            EdgeHttpResponse::empty(204)
+        } else {
+            EdgeHttpResponse::text(403, "Forbidden: internal Durable Object control path")
+        };
+        CorsConfig::default().apply(&edge_req, &mut resp);
+        return to_worker_response(resp).map_err(worker::Error::from);
     }
 
     if req.method() == Method::Get && path == "/" {

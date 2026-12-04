@@ -142,6 +142,19 @@ export class ChatHubActor extends Actor<Env> {
     }
 
     if (request.method === "GET" && url.pathname === "/stats") {
+      const members = this.sql<{
+        connection_id: string;
+        room: string;
+        user_name: string;
+        joined_at: string;
+      }>`
+        SELECT connection_id, room, user_name, joined_at
+        FROM room_memberships
+        ORDER BY room ASC, joined_at ASC
+      `;
+      const persistedRows = this.sql<{ count: number }>`
+        SELECT COUNT(*) AS count FROM chat_messages
+      `;
       const headers = corsHeaders(request);
       headers.set("Content-Type", "application/json; charset=utf-8");
       return new Response(
@@ -150,6 +163,13 @@ export class ChatHubActor extends Actor<Env> {
           totalMessages: this.stats.totalMessages,
           totalConnections: this.stats.totalConnections,
           activeSockets: this.ctx.getWebSockets().length,
+          persistedMessages: persistedRows[0]?.count ?? 0,
+          members: members.map((m) => ({
+            connectionId: m.connection_id,
+            room: m.room,
+            user: m.user_name,
+            joinedAt: m.joined_at,
+          })),
         }),
         { status: 200, headers },
       );

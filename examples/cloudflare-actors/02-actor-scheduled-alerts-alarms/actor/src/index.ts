@@ -162,6 +162,7 @@ export class AlertSchedulerActor extends Actor<Env> {
       return new Response(
         JSON.stringify({
           counters: this.counters,
+          activeSockets: this.ctx.getWebSockets().length,
           schedules: this.listScheduleSummaries(),
         }),
         { status: 200, headers },
@@ -346,7 +347,12 @@ export class AlertSchedulerActor extends Actor<Env> {
           const cronExpr = String(args[1] ?? "* * * * *");
           const existing = this.alarms
             .getSchedules<HeartbeatAlarmPayload>({ type: "cron" })
-            .find((entry) => entry.payload.channel === channel && entry.type === "cron");
+            .find(
+              (entry) =>
+                entry.payload.channel === channel &&
+                entry.type === "cron" &&
+                entry.cron === cronExpr,
+            );
           const schedule =
             existing ??
             (await this.alarms.schedule<HeartbeatAlarmPayload>(cronExpr, "onHeartbeatCron", {

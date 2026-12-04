@@ -70,6 +70,7 @@ fn build_client(endpoint: &ParsedEndpoint) -> Result<SignalRClient, dxn_signalr_
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = std::env::args().any(|arg| arg == "--once");
     let base_url = std::env::var("SIGNALR_URL").map_err(|_| {
         "SIGNALR_URL environment variable is required (set automatically by Aspire AppHost)"
     })?;
@@ -180,6 +181,88 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "[client] @Persist stats verified -> actor='{}', totalMessages={}, totalConnections={}, activeSockets={}",
         stats.actor_name, stats.total_messages, stats.total_connections, stats.active_sockets
     );
+    println!("[client] PASS: 01-actor-chat-hub initial verification succeeded.");
+
+    if !run_once {
+        println!(
+            "[client] staying connected as live Rust peers ('alice' & 'bob') in room 'general' — open {base_url} in your browser to chat! (Ctrl+C to stop)"
+        );
+
+        let mut heartbeat = tokio::time::interval(Duration::from_secs(45));
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let _ = heartbeat.tick().await;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[client] Ctrl+C received; disconnecting Rust peers...");
+                    break;
+                }
+                Some((room, user)) = bob_join_rx.recv() => {
+                    if user != "alice" && user != "bob" {
+                        println!("[rust-peer] '{user}' joined room '{room}' -> greeting from Alice");
+                        let greeting = format!(
+                            "Welcome {user}! I'm Alice (live Rust dxn-signalr-client peer). Send a message or type 'stats' to query @Persist counters."
+                        );
+                        let _ : Result<ChatRecord, _> = alice
+                            .invoke_with_args("SendToRoom".to_string(), |args| {
+                                args.argument(&room).argument("alice").argument(&greeting);
+                            })
+                            .await;
+                    }
+                }
+                Some(msg) = bob_msg_rx.recv() => {
+                    if msg.sender != "alice" && msg.sender != "bob" {
+                        println!(
+                            "[rust-peer] received from '{}' in '{}': {}",
+                            msg.sender, msg.room, msg.body
+                        );
+                        let lower = msg.body.to_ascii_lowercase();
+                        let reply = if lower.contains("stats") {
+                            match bob.invoke::<ChatStats>("GetStats".to_string()).await {
+                                Ok(s) => format!(
+                                    "@Persist snapshot from Rust peer Bob -> messages={}, connections={}, activeSockets={} (actor='{}')",
+                                    s.total_messages, s.total_connections, s.active_sockets, s.actor_name
+                                ),
+                                Err(err) => format!("Bob failed to read stats: {err}"),
+                            }
+                        } else if lower.contains("echo") {
+                            match alice
+                                .invoke_with_args::<String, _>("Echo".to_string(), |args| {
+                                    args.argument(&msg.body);
+                                })
+                                .await
+                            {
+                                Ok(echo) => format!("Alice verified Echo RPC -> \"{echo}\""),
+                                Err(err) => format!("Alice Echo RPC error: {err}"),
+                            }
+                        } else {
+                            format!(
+                                "Bob (Rust dxn-signalr-client) received #{}: \"{}\"",
+                                msg.id, msg.body
+                            )
+                        };
+                        let _ : Result<ChatRecord, _> = bob
+                            .invoke_with_args("SendToRoom".to_string(), |args| {
+                                args.argument(&msg.room).argument("bob").argument(&reply);
+                            })
+                            .await;
+                    }
+                }
+                Some(_) = alice_msg_rx.recv() => {
+                    // Drain Alice's broadcast queue while Bob handles interactive replies.
+                }
+                _ = heartbeat.tick() => {
+                    if let Ok(s) = alice.invoke::<ChatStats>("GetStats".to_string()).await {
+                        println!(
+                            "[client] live heartbeat -> actor='{}', totalMessages={}, totalConnections={}, activeSockets={}",
+                            s.actor_name, s.total_messages, s.total_connections, s.active_sockets
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     alice_sub.unregister();
     bob_sub.unregister();
@@ -187,6 +270,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     alice.disconnect();
     bob.disconnect();
 
-    println!("[client] PASS: 01-actor-chat-hub end-to-end verification succeeded.");
+    println!("[client] disconnected cleanly.");
     Ok(())
 }
