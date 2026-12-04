@@ -1,11 +1,12 @@
 // Aspire AppHost for Example 05: Edge HS256 JWT Auth & External HubContext Webhook Push.
+// Runs pure Cloudflare Worker + SQLite DO backend (`cf-edge-jwt-webhook`) without static assets,
+// and hosts the interactive Rust `dxn-signalr-client` UI on its own Aspire HTTP endpoint.
 
 IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
 
 string exampleDir = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, ".."));
 string repoRoot = FindRepositoryRoot(exampleDir);
 string workerDir = Path.Combine(exampleDir, "worker");
-string webDir = Path.Combine(exampleDir, "web");
 string clientManifest = Path.Combine(exampleDir, "client", "Cargo.toml");
 
 const string WorkerBuildVersion = "0.9.0";
@@ -54,8 +55,6 @@ string workerPath = string.IsNullOrEmpty(existingPath)
   : $"{workerBuildBinDir}{Path.PathSeparator}{existingPath}";
 
 string persistDir = Path.Combine(repoRoot, "artifacts-temp", "wr", "05");
-string assetsStageDir = Path.Combine(repoRoot, "artifacts-temp", "wa", "05");
-Directory.CreateDirectory(assetsStageDir);
 
 IResourceBuilder<ExecutableResource> worker = builder
   .AddExecutable("cf-edge-jwt-webhook", "node", workerDir)
@@ -70,12 +69,6 @@ if(toolsNodeInstall is not null)
   worker.WaitForCompletion(toolsNodeInstall);
 }
 
-builder.Eventing.Subscribe<BeforeResourceStartedEvent>(worker.Resource, (_, _) =>
-{
-  StageWebAssets(webDir, toolsNodeDir, assetsStageDir);
-  return Task.CompletedTask;
-});
-
 EndpointReference workerHttp = worker.GetEndpoint("http");
 worker.WithArgs(context =>
 {
@@ -83,8 +76,6 @@ worker.WithArgs(context =>
   context.Args.Add("dev");
   context.Args.Add("--config");
   context.Args.Add(Path.Combine(workerDir, "wrangler.toml"));
-  context.Args.Add("--assets");
-  context.Args.Add(assetsStageDir);
   context.Args.Add("--local");
   context.Args.Add("--ip");
   context.Args.Add("127.0.0.1");
@@ -112,29 +103,14 @@ IResourceBuilder<ExecutableResource> clientBuild = builder.AddExecutable(
 
 builder
   .AddExecutable("signalr-client-demo", clientBinary, exampleDir)
+  .WithHttpEndpoint(name: "http", env: "CLIENT_PORT")
+  .WithHttpHealthCheck("/health", endpointName: "http")
+  .WithEnvironment("WEB_ROOT", Path.Combine(exampleDir, "web"))
   .WithEnvironment("SIGNALR_URL", workerHttp)
   .WaitForCompletion(clientBuild)
   .WaitFor(worker);
 
 await builder.Build().RunAsync().ConfigureAwait(false);
-
-static void StageWebAssets(string sourceWebDir, string toolsNodeDir, string destinationDir)
-{
-  Directory.CreateDirectory(destinationDir);
-  foreach(string file in Directory.GetFiles(sourceWebDir))
-  {
-    File.Copy(file, Path.Combine(destinationDir, Path.GetFileName(file)), overwrite: true);
-  }
-
-  string vendorDir = Path.Combine(destinationDir, "vendor");
-  Directory.CreateDirectory(vendorDir);
-
-  string signalrJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr", "dist", "browser", "signalr.min.js");
-  string msgpackJs = Path.Combine(toolsNodeDir, "node_modules", "@microsoft", "signalr-protocol-msgpack", "dist", "browser", "signalr-protocol-msgpack.min.js");
-
-  File.Copy(signalrJs, Path.Combine(vendorDir, "signalr.min.js"), overwrite: true);
-  File.Copy(msgpackJs, Path.Combine(vendorDir, "signalr-protocol-msgpack.min.js"), overwrite: true);
-}
 
 static string FindRepositoryRoot(string startDirectory)
 {

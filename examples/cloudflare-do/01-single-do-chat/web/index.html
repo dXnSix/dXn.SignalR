@@ -13,7 +13,7 @@
         <span class="badge badge-cf">CF DO · 01</span>
         <div>
           <h1>Single-DO Chat &amp; Ping Console</h1>
-          <p class="subtitle">Minimal <code>SignalRHubDO</code> · WebSockets-only <code>/negotiate</code> · JSON + MessagePack</p>
+          <p class="subtitle">Driven by Rust <code>dxn-signalr-client</code> &rarr; Cloudflare <code>SignalRHubDO</code> · JSON + MessagePack</p>
         </div>
       </div>
       <div class="status-cluster">
@@ -27,7 +27,7 @@
 
     <section class="kpi-grid">
       <div class="kpi-card">
-        <div class="kpi-label">Connection ID</div>
+        <div class="kpi-label">Rust Client Connection ID</div>
         <div id="kpiCid" class="kpi-value mono">—</div>
       </div>
       <div class="kpi-card">
@@ -51,17 +51,17 @@
     <section class="card control-bar">
       <div class="field">
         <label for="usernameInput">Display Name</label>
-        <input id="usernameInput" type="text" value="browser-user" placeholder="your handle" />
+        <input id="usernameInput" type="text" value="rust-console" placeholder="your handle" />
       </div>
       <div class="field">
-        <label for="protocolSelect">Hub Protocol</label>
+        <label for="protocolSelect">Rust <code>dxn-signalr-client</code> Protocol</label>
         <select id="protocolSelect">
           <option value="json">JSON (Text · Zero-Wake Edge Ping)</option>
           <option value="msgpack">MessagePack (Binary · Fast-Path Ping)</option>
         </select>
       </div>
       <div class="actions">
-        <button id="connectBtn" class="btn btn-primary">Connect</button>
+        <button id="connectBtn" class="btn btn-primary">Connect / Switch Protocol</button>
         <button id="disconnectBtn" class="btn btn-secondary" disabled>Disconnect</button>
         <button id="refreshStatusBtn" class="btn btn-ghost" disabled>Inspect WhoAmI &amp; DO</button>
         <button id="pingBtn" class="btn btn-accent">Send Edge Ping</button>
@@ -72,17 +72,17 @@
       <section class="card panel-chat">
         <div class="card-header">
           <h2>Live Cross-Protocol Chat</h2>
-          <span class="hint">Interacts live with Rust <code>alice-json</code> &amp; <code>bob-msgpack</code></span>
+          <span class="hint">Primary Rust <code>dxn-signalr-client</code> chatting with Rust peer <code>bob-msgpack</code></span>
         </div>
         <div id="chatFeed" class="feed"></div>
         <form id="chatForm" class="input-row">
-          <input id="chatInput" type="text" placeholder="Type a message (try saying hello — Rust bob-msgpack replies!)" autocomplete="off" disabled />
+          <input id="chatInput" type="text" placeholder="Type a message (Rust bob-msgpack replies over MessagePack!)" autocomplete="off" disabled />
           <button id="sendChatBtn" type="submit" class="btn btn-primary" disabled>SendMessage</button>
         </form>
         <div class="chip-row">
-          <button type="button" class="chip" data-msg="Hello from the browser UI!">Quick: Say Hello</button>
+          <button type="button" class="chip" data-msg="Hello from Rust dxn-signalr-client!">Quick: Say Hello</button>
           <button type="button" class="chip" data-msg="Testing mixed JSON + MessagePack fan-out!">Quick: Test Fan-Out</button>
-          <button type="button" class="chip" data-msg="ping check from web console">Quick: Ping Rust Peer</button>
+          <button type="button" class="chip" data-msg="ping check from Rust client console">Quick: Ping Rust Peer</button>
         </div>
       </section>
 
@@ -96,7 +96,7 @@
             <input id="echoInput" type="text" value="hello-cloudflare-do" placeholder="Payload to echo" disabled />
             <button id="echoBtn" type="submit" class="btn btn-secondary" disabled>Invoke Echo</button>
           </form>
-          <div id="echoResult" class="code-box muted">Connect and invoke Echo or click "Send Edge Ping" to measure zero-wake edge auto-response latency.</div>
+          <div id="echoResult" class="code-box muted">Invoke Echo via Rust dxn-signalr-client or click "Send Edge Ping" to measure zero-wake edge auto-response latency.</div>
         </section>
 
         <section class="card">
@@ -104,7 +104,7 @@
             <h2>DO Status &amp; WhoAmI Snapshot</h2>
             <span class="hint">Immutable <code>cid:</code>/<code>uid:</code> tags</span>
           </div>
-          <pre id="statusJson" class="code-box">Connect to inspect SignalRHubDO state...</pre>
+          <pre id="statusJson" class="code-box">Loading Rust dxn-signalr-client state...</pre>
         </section>
 
         <section class="card">
@@ -118,8 +118,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
-  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -54,7 +54,11 @@ impl SelectablePoolShardRouter {
 
 impl ShardRouter for SelectablePoolShardRouter {
     fn resolve_shard(&self, hub_path: &str, req: &EdgeHttpRequest) -> String {
-        if let Some(requested) = req.query.get("shard") {
+        if let Some(requested) = req
+            .query
+            .get("shard")
+            .or_else(|| req.headers.get("x-target-shard"))
+        {
             match requested.as_str() {
                 "pool-0" | "shard-0" => return "pool-0".to_string(),
                 "pool-1" | "shard-1" => return "pool-1".to_string(),

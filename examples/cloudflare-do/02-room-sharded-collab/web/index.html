@@ -13,7 +13,7 @@
         <span class="badge badge-cf">CF DO · 02</span>
         <div>
           <h1>Room-Sharded Collaborative Board</h1>
-          <p class="subtitle"><code>PathPartitionShardRouter</code> (<code>/hubs/rooms/{room}</code>) · SQLite <code>signalr_groups</code> · <code>ConnectionSnapshot</code> SQLite Spill</p>
+          <p class="subtitle">Driven by Rust <code>dxn-signalr-client</code> &rarr; <code>PathPartitionShardRouter</code> (<code>/hubs/rooms/{room}</code>) · SQLite <code>signalr_groups</code> &amp; Spill</p>
         </div>
       </div>
       <div class="status-cluster">
@@ -31,7 +31,7 @@
         <div id="kpiShard" class="kpi-value mono">—</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Connection ID</div>
+        <div class="kpi-label">Rust Client Connection ID</div>
         <div id="kpiCid" class="kpi-value mono">—</div>
       </div>
       <div class="kpi-card">
@@ -55,7 +55,7 @@
       </div>
       <div class="field">
         <label for="authorInput">Author Handle</label>
-        <input id="authorInput" type="text" value="web-designer" />
+        <input id="authorInput" type="text" value="rust-designer" />
       </div>
       <div class="actions">
         <button id="switchRoomBtn" class="btn btn-primary">Connect / Switch Room DO</button>
@@ -64,8 +64,8 @@
       </div>
       <div class="chip-row full-row">
         <span class="hint">Quick Switch DO:</span>
-        <button type="button" class="chip room-chip" data-room="design">Room: design (Rust alice &amp; bob live)</button>
-        <button type="button" class="chip room-chip" data-room="engineering">Room: engineering (Rust carol live)</button>
+        <button type="button" class="chip room-chip" data-room="design">Room: design (Rust bob-rust live)</button>
+        <button type="button" class="chip room-chip" data-room="engineering">Room: engineering (Rust carol-rust live)</button>
         <button type="button" class="chip room-chip" data-room="product">Room: product (empty isolated DO)</button>
       </div>
     </section>
@@ -88,7 +88,7 @@
         <div id="boardFeed" class="feed"></div>
 
         <form id="publishForm" class="input-row">
-          <input id="updateInput" type="text" placeholder="Publish collaborative update to selected channel..." autocomplete="off" disabled />
+          <input id="updateInput" type="text" placeholder="Publish collaborative update via Rust dxn-signalr-client..." autocomplete="off" disabled />
           <button id="publishBtn" type="submit" class="btn btn-primary" disabled>PublishToChannel</button>
         </form>
       </section>
@@ -102,9 +102,9 @@
           <p class="hint">Small items remain inline in the WebSocket <code>ConnectionSnapshot</code> attachment (&le;2 KiB demo threshold / 16 KiB Cloudflare ceiling). Larger payloads transparently spill into SQLite <code>signalr_connection_items</code>.</p>
 
           <div class="chip-row">
-            <button type="button" id="presetSmallBtn" class="chip" disabled>Fill Small Note (48 B · Inline)</button>
-            <button type="button" id="presetMediumBtn" class="chip" disabled>Fill 4 KiB Draft (SQLite Spill)</button>
-            <button type="button" id="presetHugeBtn" class="chip" disabled>Fill 18 KiB Payload (&gt;16 KiB CF Limit)</button>
+            <button type="button" id="presetSmallBtn" class="chip">Fill Small Note (48 B · Inline)</button>
+            <button type="button" id="presetMediumBtn" class="chip">Fill 4 KiB Draft (SQLite Spill)</button>
+            <button type="button" id="presetHugeBtn" class="chip">Fill 18 KiB Payload (&gt;16 KiB CF Limit)</button>
           </div>
 
           <div class="field">
@@ -119,7 +119,7 @@
             <button id="saveDraftBtn" class="btn btn-primary" disabled>SaveDraft</button>
             <button id="loadDraftBtn" class="btn btn-secondary" disabled>LoadDraft (Rehydrate)</button>
           </div>
-          <div id="draftResult" class="code-box muted">Save a small vs &gt;2 KiB / &gt;16 KiB payload and watch SQLite spill update live.</div>
+          <div id="draftResult" class="code-box muted">Save a small vs &gt;2 KiB / &gt;16 KiB payload via Rust dxn-signalr-client and watch SQLite spill update live.</div>
         </section>
 
         <section class="card">
@@ -127,13 +127,12 @@
             <h2>Live <code>InspectStorage</code> Telemetry</h2>
             <span class="hint">Direct DO SQLite read</span>
           </div>
-          <pre id="storageJson" class="code-box">Connect to a room to inspect DO SQLite tables...</pre>
+          <pre id="storageJson" class="code-box">Loading Rust dxn-signalr-client room state...</pre>
         </section>
       </aside>
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -1,7 +1,4 @@
 (() => {
-  const RECORD_SEP = "\x1e";
-  const JSON_PING_FRAME = `{"type":6}${RECORD_SEP}`;
-
   const el = {
     connBadge: document.getElementById("connBadge"),
     connText: document.getElementById("connText"),
@@ -12,6 +9,7 @@
     kpiPing: document.getElementById("kpiPing"),
     nameInput: document.getElementById("nameInput"),
     statusSelect: document.getElementById("statusSelect"),
+    connectBtn: document.getElementById("connectBtn"),
     checkInBtn: document.getElementById("checkInBtn"),
     refreshBtn: document.getElementById("refreshBtn"),
     edgePingBtn: document.getElementById("edgePingBtn"),
@@ -28,33 +26,20 @@
     reportJson: document.getElementById("reportJson"),
   };
 
-  let connection = null;
-
-  function nowStr() {
-    return new Date().toLocaleTimeString([], { hour12: false });
+  function fmtTime(ms) {
+    return new Date(ms || Date.now()).toLocaleTimeString([], { hour12: false });
   }
 
-  function addLog(msg, level = "") {
+  function addLog(msg, level = "", ts = null) {
     const div = document.createElement("div");
     div.className = `log-entry ${level}`;
-    div.textContent = `[${nowStr()}] ${msg}`;
+    div.textContent = `[${fmtTime(ts)}] ${msg}`;
     el.eventLog.appendChild(div);
     el.eventLog.scrollTop = el.eventLog.scrollHeight;
   }
 
-  function setConnected(state) {
-    el.connBadge.className = `status-pill status-${state}`;
-    el.connText.textContent =
-      state === "connected" ? "Connected" : state === "connecting" ? "Connecting..." : "Disconnected";
-    const ok = state === "connected";
-    el.checkInBtn.disabled = !ok;
-    el.refreshBtn.disabled = !ok;
-    el.disconnectBtn.disabled = !ok;
-    el.scheduleSweepBtn.disabled = !ok;
-    el.quickSweepBtn.disabled = !ok;
-  }
-
   function renderReport(report) {
+    if (!report) return;
     el.kpiSockets.textContent = String(report.liveWebsockets);
     el.kpiTimers.textContent = String(report.pendingMultiplexedTimers);
     el.kpiOrphans.textContent = String(report.coldStartOrphansCleaned);
@@ -75,8 +60,7 @@
         name.textContent = m.displayName;
         const meta = document.createElement("div");
         meta.className = "member-meta";
-        const seen = new Date(m.lastSeenMs).toLocaleTimeString([], { hour12: false });
-        meta.textContent = `cid:${m.connectionId} · lastSeen ${seen}`;
+        meta.textContent = `cid:${m.connectionId} · lastSeen ${fmtTime(m.lastSeenMs)}`;
         left.append(name, meta);
 
         const tag = document.createElement("span");
@@ -104,7 +88,7 @@
         const meta = document.createElement("div");
         meta.className = "member-meta";
         const delta = Math.max(0, t.fireAtMs - Date.now());
-        meta.textContent = `fireAt=${new Date(t.fireAtMs).toLocaleTimeString([], { hour12: false })} (in ~${(delta / 1000).toFixed(1)}s)`;
+        meta.textContent = `fireAt=${fmtTime(t.fireAtMs)} (in ~${(delta / 1000).toFixed(1)}s)`;
         left.append(id, meta);
         row.appendChild(left);
         el.timersList.appendChild(row);
@@ -112,130 +96,142 @@
     }
   }
 
-  async function refreshReport() {
-    if (!connection) return;
-    const report = await connection.invoke("GetHibernationReport");
-    renderReport(report);
-  }
-
-  async function connect() {
-    setConnected("connecting");
-    const conn = new signalR.HubConnectionBuilder()
-      .withUrl("/hubs/presence", {
-        transport: signalR.HttpTransportType.WebSockets,
-      })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Warning)
-      .build();
-
-    conn.on("PresenceUpdated", (name, status, cid) => {
-      addLog(`PresenceUpdated: ${name} -> '${status}' (cid=${cid})`, "ok");
-      refreshReport().catch(() => {});
-    });
-
-    conn.on("PresenceSweepCompleted", (markedIdle, total) => {
-      addLog(`DO ALARM FIRED: PresenceSweepCompleted -> markedIdle=${markedIdle}, rosterTotal=${total}`, "warn");
-      refreshReport().catch(() => {});
-    });
-
-    conn.onclose(() => {
-      setConnected("disconnected");
-      addLog("Disconnected from PresenceHubDO.", "warn");
-    });
-
-    try {
-      await conn.start();
-      connection = conn;
-      setConnected("connected");
-      addLog("Connected to /hubs/presence (zero-wake JSON pings enabled).", "ok");
-      await conn.send("CheckIn", el.nameInput.value.trim() || "browser-operator", el.statusSelect.value);
-      await refreshReport();
-    } catch (err) {
-      setConnected("disconnected");
-      addLog(`Connect error: ${err.message || err}`, "err");
+  function applyState(snap) {
+    const ok = Boolean(snap.connected);
+    el.connBadge.className = `status-pill status-${ok ? "connected" : "disconnected"}`;
+    el.connText.textContent = ok ? "Connected" : "Disconnected";
+    el.checkInBtn.disabled = !ok;
+    el.refreshBtn.disabled = !ok;
+    el.disconnectBtn.disabled = !ok;
+    el.scheduleSweepBtn.disabled = !ok;
+    el.quickSweepBtn.disabled = !ok;
+    if (snap.lastPingRttMs != null) {
+      el.kpiPing.textContent = `${Number(snap.lastPingRttMs).toFixed(1)} ms`;
+    }
+    if (snap.report) {
+      renderReport(snap.report);
     }
   }
 
-  async function scheduleSweep(delayMs, thresholdMs) {
-    if (!connection) return;
-    const fireAt = await connection.invoke("SchedulePresenceSweep", delayMs, thresholdMs);
-    addLog(`Scheduled custom presence_sweep in signalr_timers (delay=${delayMs}ms, idleThreshold=${thresholdMs}ms, fireAt=${fireAt})`, "ok");
-    await refreshReport();
+  async function apiPost(path, payload = {}) {
+    const resp = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data;
   }
 
-  async function triggerEdgePing() {
+  async function loadInitialState() {
+    const resp = await fetch("/api/state");
+    if (!resp.ok) return;
+    const snap = await resp.json();
+    applyState(snap);
+    el.eventLog.innerHTML = "";
+    for (const l of snap.logs || []) addLog(l.message, l.level, l.timestampMs);
+  }
+
+  function startSse() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "state" && msg.snapshot) {
+          applyState(msg.snapshot);
+        } else if (msg.type === "log" && msg.entry) {
+          addLog(msg.entry.message, msg.entry.level, msg.entry.timestampMs);
+        } else if (msg.type === "ping") {
+          const formatted = `${Number(msg.rttMs).toFixed(1)} ms`;
+          el.kpiPing.textContent = formatted;
+          el.pingBox.classList.remove("muted");
+          el.pingBox.textContent = `Edge Auto-Response OK (${formatted}) -> ${msg.frame} replied at edge with 0 DO wake!`;
+        }
+      } catch (_) {}
+    };
+  }
+
+  el.connectBtn.addEventListener("click", async () => {
+    try {
+      const snap = await apiPost("/api/connect", {
+        displayName: el.nameInput.value.trim() || "alice-rust",
+        status: el.statusSelect.value,
+      });
+      applyState(snap);
+    } catch (err) {
+      addLog(`Connect error: ${err.message || err}`, "err");
+    }
+  });
+
+  el.checkInBtn.addEventListener("click", async () => {
+    try {
+      const report = await apiPost("/api/checkin", {
+        displayName: el.nameInput.value.trim() || "alice-rust",
+        status: el.statusSelect.value,
+      });
+      renderReport(report);
+    } catch (err) {
+      addLog(`CheckIn error: ${err.message || err}`, "err");
+    }
+  });
+
+  el.refreshBtn.addEventListener("click", async () => {
+    try {
+      const report = await apiPost("/api/report");
+      renderReport(report);
+    } catch (err) {
+      addLog(`Report error: ${err.message || err}`, "err");
+    }
+  });
+
+  el.edgePingBtn.addEventListener("click", async () => {
     el.edgePingBtn.disabled = true;
     try {
-      const negResp = await fetch("/hubs/presence/negotiate?negotiateVersion=1", { method: "POST" });
-      if (!negResp.ok) throw new Error(`negotiate HTTP ${negResp.status}`);
-      const neg = await negResp.json();
-      const token = encodeURIComponent(neg.connectionToken || neg.connectionId);
-      const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${wsProto}//${location.host}/hubs/presence?id=${token}`);
-
-      const rttMs = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { ws.close(); reject(new Error("Ping timeout")); }, 5000);
-        let t0 = 0;
-        let handshaked = false;
-        ws.onopen = () => ws.send(`{"protocol":"json","version":1}${RECORD_SEP}`);
-        ws.onerror = () => { clearTimeout(timer); reject(new Error("WebSocket error")); };
-        ws.onmessage = (ev) => {
-          const data = String(ev.data || "");
-          if (!handshaked) {
-            handshaked = true;
-            t0 = performance.now();
-            ws.send(JSON_PING_FRAME);
-            return;
-          }
-          if (data.includes('"type":6')) {
-            const dt = performance.now() - t0;
-            clearTimeout(timer);
-            ws.close();
-            resolve(dt);
-          }
-        };
-      });
-
-      const formatted = `${rttMs.toFixed(1)} ms`;
+      const res = await apiPost("/api/edge-ping");
+      const formatted = `${Number(res.rttMs).toFixed(1)} ms`;
       el.kpiPing.textContent = formatted;
       el.pingBox.classList.remove("muted");
-      el.pingBox.textContent = `Edge Auto-Response OK (${formatted}) -> {"type":6}\\x1e replied at edge with 0 DO wake!`;
-      addLog(`Zero-wake edge JSON ping responded in ${formatted}`, "ok");
+      el.pingBox.textContent = `Edge Auto-Response OK (${formatted}) -> ${res.frame} replied at edge with 0 DO wake!`;
     } catch (err) {
       el.pingBox.textContent = `Edge ping failed: ${err.message || err}`;
       addLog(`Edge ping error: ${err.message || err}`, "err");
     } finally {
       el.edgePingBtn.disabled = false;
     }
-  }
-
-  el.checkInBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    await connection.send("CheckIn", el.nameInput.value.trim() || "browser-operator", el.statusSelect.value);
-    await refreshReport();
   });
 
-  el.refreshBtn.addEventListener("click", refreshReport);
-  el.edgePingBtn.addEventListener("click", triggerEdgePing);
-  el.clearLogBtn.addEventListener("click", () => { el.eventLog.innerHTML = ""; });
-
-  el.scheduleSweepBtn.addEventListener("click", () => {
-    const delay = Number(el.delayMsInput.value) || 2500;
-    const threshold = Number(el.thresholdMsInput.value) || 1000;
-    scheduleSweep(delay, threshold).catch((e) => addLog(`Schedule error: ${e.message || e}`, "err"));
+  el.scheduleSweepBtn.addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/sweep", {
+        delayMs: Number(el.delayMsInput.value) || 2500,
+        idleThresholdMs: Number(el.thresholdMsInput.value) || 1000,
+      });
+      renderReport(res.report);
+    } catch (err) {
+      addLog(`Schedule error: ${err.message || err}`, "err");
+    }
   });
 
-  el.quickSweepBtn.addEventListener("click", () => {
-    scheduleSweep(1500, 500).catch((e) => addLog(`Schedule error: ${e.message || e}`, "err"));
+  el.quickSweepBtn.addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/sweep", {
+        delayMs: 1500,
+        idleThresholdMs: 500,
+      });
+      renderReport(res.report);
+    } catch (err) {
+      addLog(`Quick sweep error: ${err.message || err}`, "err");
+    }
   });
 
   el.disconnectBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    const old = connection;
-    connection = null;
-    await old.stop();
-    setConnected("disconnected");
+    const snap = await apiPost("/api/disconnect");
+    applyState(snap);
   });
 
-  connect();
+  el.clearLogBtn.addEventListener("click", () => { el.eventLog.innerHTML = ""; });
+
+  startSse();
+  loadInitialState();
 })();

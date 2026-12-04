@@ -13,7 +13,7 @@
         <span class="badge badge-cf">CF DO · 05</span>
         <div>
           <h1>Edge HS256 JWT &amp; Order Webhook Simulator</h1>
-          <p class="subtitle">Stateless Edge <code>JwtHs256Validator</code> · Anti-Spoofing Header Sanitization · Public <code>/__dispatch</code> 403 · <code>CloudflareHubContext</code> Webhooks</p>
+          <p class="subtitle">Driven by Rust <code>dxn-signalr-client</code> &rarr; Edge <code>JwtHs256Validator</code> · Anti-Spoofing · <code>CloudflareHubContext</code> Webhooks</p>
         </div>
       </div>
       <div class="status-cluster">
@@ -28,7 +28,7 @@
     <section class="card">
       <div class="card-header">
         <h2>Edge Security Boundary Probes (Zero DO Wake on Reject)</h2>
-        <span class="hint">Verify <code>403 Forbidden</code>, <code>401 Unauthorized</code>, and anti-spoofing directly against the Edge Worker</span>
+        <span class="hint">Executed from Rust directly against the Cloudflare Edge Worker</span>
       </div>
       <div class="actions">
         <button id="probeDispatchBtn" class="btn btn-danger">Probe POST /__dispatch (Expect 403)</button>
@@ -43,8 +43,8 @@
       <section class="side-stack">
         <section class="card">
           <div class="card-header">
-            <h2>1. Mint HS256 JWT &amp; Connect to <code>/hubs/orders</code></h2>
-            <span class="hint">Signed in-browser via Web Crypto HMAC-SHA256</span>
+            <h2>1. Mint HS256 JWT &amp; Connect Rust Client to <code>/hubs/orders</code></h2>
+            <span class="hint">Signed via Rust <code>JwtHs256Validator::sign_jwt</code></span>
           </div>
           <div class="three-col">
             <div class="field">
@@ -75,13 +75,13 @@
             <button id="subscribeMerchantBtn" class="btn btn-secondary" disabled>SubscribeMerchant</button>
             <button id="whoAmIBtn" class="btn btn-accent" disabled>Invoke WhoAmI</button>
           </div>
-          <pre id="profileJson" class="code-box">Connect with a valid HS256 JWT to inspect verified DO AuthProfile...</pre>
+          <pre id="profileJson" class="code-box">Loading verified Rust dxn-signalr-client AuthProfile...</pre>
         </section>
 
         <section class="card">
           <div class="card-header">
             <h2>2. External Order Webhook Simulator (<code>POST /webhooks/order-event</code>)</h2>
-            <span class="hint">Dispatches via <code>CloudflareHubContext::for_partition</code></span>
+            <span class="hint">Dispatches via <code>CloudflareHubContext::for_partition</code> &rarr; Rust client</span>
           </div>
           <div class="two-col">
             <div class="field">
@@ -116,7 +116,7 @@
             <button id="fireWebhookBtn" class="btn btn-primary">Fire POST /webhooks/order-event</button>
             <button id="fireBadKeyBtn" class="btn btn-ghost">Test Bad Webhook Key (Expect 401)</button>
           </div>
-          <div id="webhookStatus" class="code-box muted">Fire a webhook payload to push real-time OrderStatusChanged + MerchantOrderAlert events.</div>
+          <div id="webhookStatus" class="code-box muted">Fire a webhook payload to push real-time OrderStatusChanged + MerchantOrderAlert events into Rust dxn-signalr-client.</div>
         </section>
       </section>
 
@@ -130,7 +130,6 @@
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
