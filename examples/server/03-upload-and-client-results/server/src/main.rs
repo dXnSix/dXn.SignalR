@@ -1,17 +1,11 @@
 use std::{
     collections::HashMap,
     net::SocketAddr,
-    path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
-use axum::{
-    http::{header, StatusCode},
-    response::{IntoResponse, Response},
-    routing::get,
-    Json, Router,
-};
+use axum::{routing::get, Json, Router};
 use dxn_signalr_server::{
     hub, protocol::BoxFuture, ClientStreamReceiver, Clock, ConnectionHandler, ConnectionMachine,
     ConnectionSnapshot, DefaultHubActivator, DefaultHubDispatcher, DefaultHubLifetimeManager,
@@ -509,42 +503,6 @@ impl ConnectionHandler for UploadAndRpcHubHandler {
     }
 }
 
-#[derive(Clone)]
-struct WebAssets {
-    web_root: PathBuf,
-    vendor_dir: PathBuf,
-}
-
-impl WebAssets {
-    fn from_env() -> Self {
-        let web_root = std::env::var("WEB_ROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("web"));
-        let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
-        Self {
-            web_root,
-            vendor_dir,
-        }
-    }
-
-    async fn serve_file(path: PathBuf, content_type: &'static str) -> Response {
-        match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
-            Ok(Ok(bytes)) => (
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, content_type),
-                    (header::CACHE_CONTROL, "no-store"),
-                ],
-                bytes,
-            )
-                .into_response(),
-            _ => (StatusCode::NOT_FOUND, "asset not found").into_response(),
-        }
-    }
-}
-
 fn env_port() -> u16 {
     for key in ["PORT", "ASPNETCORE_HTTP_PORTS"] {
         if let Ok(raw) = std::env::var(key) {
@@ -608,48 +566,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    let assets = WebAssets::from_env();
-    let idx_path = assets.web_root.join("index.html");
-    let app_js_path = assets.web_root.join("app.js");
-    let css_path = assets.web_root.join("style.css");
-    let signalr_js_path = assets
-        .vendor_dir
-        .join("@microsoft/signalr/dist/browser/signalr.min.js");
-    let msgpack_js_path = assets
-        .vendor_dir
-        .join("@microsoft/signalr-protocol-msgpack/dist/browser/signalr-protocol-msgpack.min.js");
-
     let app = Router::new()
         .route(
             "/",
-            get(move || WebAssets::serve_file(idx_path.clone(), "text/html; charset=utf-8")),
-        )
-        .route(
-            "/app.js",
-            get(move || {
-                WebAssets::serve_file(app_js_path.clone(), "application/javascript; charset=utf-8")
-            }),
-        )
-        .route(
-            "/style.css",
-            get(move || WebAssets::serve_file(css_path.clone(), "text/css; charset=utf-8")),
-        )
-        .route(
-            "/vendor/signalr.min.js",
-            get(move || {
-                WebAssets::serve_file(
-                    signalr_js_path.clone(),
-                    "application/javascript; charset=utf-8",
-                )
-            }),
-        )
-        .route(
-            "/vendor/signalr-protocol-msgpack.min.js",
-            get(move || {
-                WebAssets::serve_file(
-                    msgpack_js_path.clone(),
-                    "application/javascript; charset=utf-8",
-                )
+            get(|| async {
+                Json(serde_json::json!({
+                    "service": "upload-and-client-results-server",
+                    "example": "03-upload-and-client-results",
+                    "role": "signalr-backend",
+                    "hub": "/hubs/telemetry",
+                    "methods": [
+                        "IngestReadings",
+                        "UploadChunks",
+                        "RegisterWorker",
+                        "ListWorkers",
+                        "DispatchWorkWithConfirmation",
+                        "ProbeWorkerHealth",
+                        "DispatchWorkToWorker",
+                        "ProbeSpecificWorkerHealth"
+                    ],
+                    "routes": {
+                        "info": "GET /",
+                        "health": "GET /health",
+                        "hub": "/hubs/telemetry"
+                    },
+                    "note": "Pure SignalR backend API. Open the upload-and-client-results-client HTTP URL in Aspire Dashboard for the interactive UI powered by dxn-signalr-client."
+                }))
             }),
         )
         .route(

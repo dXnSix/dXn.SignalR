@@ -28,13 +28,11 @@
   const callNotifyBtn = document.getElementById("callNotifyBtn");
   const eventLog = document.getElementById("eventLog");
 
-  let connection = null;
-  let currentToken = null;
+  let connected = false;
+  let hasToken = false;
   let currentRole = "Anonymous";
-  let currentUserId = "";
   let currentGen = 0;
   let expiresUtcMs = 0;
-  let capturedConnectionToken = null;
   let expTimer = null;
 
   function logEvent(text, cls = "") {
@@ -48,21 +46,18 @@
     }
   }
 
-  function updateControls() {
-    const connected = connection && connection.state === signalR.HubConnectionState.Connected;
-    const hasAuth = connected && Boolean(currentToken) && Boolean(capturedConnectionToken);
-    disconnectBtn.disabled = !connected;
-    callPublicBtn.disabled = !connected;
-    callWhoAmIBtn.disabled = !connected;
-    callAdminBtn.disabled = !connected;
-    callNotifyBtn.disabled = !connected;
-    elevateAdminBtn.disabled = !hasAuth;
-    rotateUserBtn.disabled = !hasAuth;
-    test400Btn.disabled = !hasAuth;
-    test403Btn.disabled = !hasAuth;
-  }
+  function applyState(st) {
+    connected = Boolean(st.connected);
+    hasToken = Boolean(st.hasToken);
+    currentRole = st.role || "Anonymous";
+    currentGen = st.tokenGeneration || 0;
+    expiresUtcMs = st.expiresUtcMs || 0;
 
-  function updateRoleBadge() {
+    connStatusEl.textContent = connected
+      ? `Connected (${st.role === "Anonymous" ? "anon" : st.userId || "user"})`
+      : "Disconnected";
+    connStatusEl.className = `pill ${connected ? "pill-ok" : "pill-muted"}`;
+
     roleBadgeEl.textContent = `Role: ${currentRole}${currentGen ? ` (gen ${currentGen})` : ""}`;
     if (currentRole === "Admin") {
       roleBadgeEl.className = "pill pill-admin";
@@ -71,7 +66,22 @@
     } else {
       roleBadgeEl.className = "pill pill-muted";
     }
+
+    infoConnId.textContent = st.connectionId || "—";
+    infoConnToken.textContent = st.connectionToken || "—";
     infoGen.textContent = currentGen ? `gen=${currentGen}` : "—";
+    if (!expiresUtcMs) infoExp.textContent = "—";
+
+    const canRefresh = connected && hasToken;
+    disconnectBtn.disabled = !connected;
+    callPublicBtn.disabled = !connected;
+    callWhoAmIBtn.disabled = !connected;
+    callAdminBtn.disabled = !connected;
+    callNotifyBtn.disabled = !connected;
+    elevateAdminBtn.disabled = !canRefresh;
+    rotateUserBtn.disabled = !canRefresh;
+    test400Btn.disabled = !canRefresh;
+    test403Btn.disabled = !canRefresh;
   }
 
   function startExpCountdown() {
@@ -86,231 +96,127 @@
     }, 1000);
   }
 
-  async function mintJwt(userId, role, generation) {
-    const ttlSeconds = Math.max(30, parseInt(ttlInput.value, 10) || 180);
-    const resp = await fetch("/auth/token", {
+  async function postJson(url, payload) {
+    const resp = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, role, generation, ttlSeconds }),
+      body: JSON.stringify(payload),
     });
-    if (!resp.ok) {
-      throw new Error(`POST /auth/token failed (${resp.status}): ${await resp.text()}`);
-    }
-    return resp.json();
-  }
-
-  class TokenCapturingHttpClient extends signalR.DefaultHttpClient {
-    async send(request) {
-      const response = await super.send(request);
-      if (request.url && request.url.includes("/negotiate") && response.statusCode === 200 && response.content) {
-        try {
-          const body = JSON.parse(response.content);
-          if (body.connectionToken) {
-            capturedConnectionToken = body.connectionToken;
-            infoConnToken.textContent = capturedConnectionToken;
-          }
-        } catch (_) {}
-      }
-      return response;
-    }
-  }
-
-  async function disconnect() {
-    if (connection) {
-      try { await connection.stop(); } catch (_) {}
-      connection = null;
-    }
-    currentToken = null;
-    currentRole = "Anonymous";
-    currentGen = 0;
-    expiresUtcMs = 0;
-    capturedConnectionToken = null;
-    connStatusEl.textContent = "Disconnected";
-    connStatusEl.className = "pill pill-muted";
-    infoConnId.textContent = "—";
-    infoConnToken.textContent = "—";
-    infoExp.textContent = "—";
-    updateRoleBadge();
-    updateControls();
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+    return body;
   }
 
   async function connectAs(roleOrNull) {
-    await disconnect();
-    currentUserId = userIdInput.value.trim() || "web-alice";
     connStatusEl.textContent = "Connecting…";
     connStatusEl.className = "pill pill-warn";
-
     try {
-      if (roleOrNull) {
-        currentGen = 1;
-        const issued = await mintJwt(currentUserId, roleOrNull, currentGen);
-        currentToken = issued.token;
-        expiresUtcMs = issued.expiresUtcMs;
-        currentRole = roleOrNull;
-        logEvent(`Minted HS256 JWT for '${currentUserId}' (role=${roleOrNull}, gen=1)`, "ok");
-      } else {
-        currentRole = "Anonymous";
-        logEvent("Connecting anonymously (no Bearer token)…", "warn");
-      }
-
-      const urlOptions = {
-        httpClient: new TokenCapturingHttpClient(console),
-      };
-      if (currentToken) {
-        urlOptions.accessTokenFactory = () => currentToken;
-      }
-
-      connection = new signalR.HubConnectionBuilder()
-        .withUrl("/hubs/enterprise", urlOptions)
-        .configureLogging(signalR.LogLevel.Warning)
-        .build();
-      connection.serverTimeoutInMilliseconds = 120000;
-
-      connection.on("AuthRefreshed", (role, gen) => {
-        currentRole = role;
-        currentGen = parseInt(gen, 10) || currentGen;
-        updateRoleBadge();
-        logEvent(`Server pushed AuthRefreshed(role=${role}, gen=${gen}) on live WebSocket!`, "accent");
+      const state = await postJson("/api/connect", {
+        role: roleOrNull,
+        userId: userIdInput.value.trim() || "web-alice",
+        ttlSeconds: Math.max(30, parseInt(ttlInput.value, 10) || 180),
       });
-
-      connection.on("AdminAlert", (admin, message) => {
-        logEvent(`AdminAlert from '${admin}': ${message}`, "accent");
-      });
-
-      connection.on("UserNotification", (sender, message) => {
-        logEvent(`UserNotification from '${sender}': ${message}`, "ok");
-      });
-
-      connection.onclose((err) => {
-        connStatusEl.textContent = "Disconnected";
-        connStatusEl.className = "pill pill-err";
-        logEvent(`Connection closed${err ? `: ${err}` : ""}`, "err");
-        updateControls();
-      });
-
-      await connection.start();
-      connStatusEl.textContent = `Connected (${currentUserId || "anon"})`;
-      connStatusEl.className = "pill pill-ok";
-      infoConnId.textContent = connection.connectionId || "—";
-      updateRoleBadge();
-      updateControls();
-      startExpCountdown();
-      logEvent(`Connected to /hubs/enterprise (connectionId=${connection.connectionId})`, "ok");
+      applyState(state);
     } catch (err) {
       connStatusEl.textContent = "Failed";
       connStatusEl.className = "pill pill-err";
-      logEvent(`Connect failed: ${err}`, "err");
-      updateControls();
+      logEvent(`Connect failed: ${err.message}`, "err");
     }
   }
 
   async function performRefresh(targetRole) {
-    if (!capturedConnectionToken) return;
-    const nextGen = currentGen + 1;
     try {
-      const issued = await mintJwt(currentUserId, targetRole, nextGen);
-      const resp = await fetch("/hubs/enterprise/refresh", {
-        method: "POST",
-        headers: {
-          "X-SignalR-Connection-Token": capturedConnectionToken,
-          Authorization: `Bearer ${issued.token}`,
-        },
+      const res = await postJson("/api/refresh", {
+        targetRole,
+        ttlSeconds: Math.max(30, parseInt(ttlInput.value, 10) || 180),
       });
-      const text = await resp.text();
-      refreshOutput.textContent = `POST /hubs/enterprise/refresh -> HTTP ${resp.status}\n${text}`;
-      if (resp.ok) {
-        currentToken = issued.token;
-        expiresUtcMs = issued.expiresUtcMs;
-        currentGen = nextGen;
-        currentRole = targetRole;
-        updateRoleBadge();
-        logEvent(
-          `POST /refresh succeeded (HTTP ${resp.status}) -> role=${targetRole}, gen=${nextGen} WITHOUT disconnecting!`,
-          "accent"
-        );
-      } else {
-        logEvent(`POST /refresh rejected (HTTP ${resp.status}): ${text}`, "err");
-      }
+      refreshOutput.textContent = `POST /hubs/enterprise/refresh -> HTTP ${res.status}\n${res.body}`;
+      if (res.state) applyState(res.state);
     } catch (err) {
-      refreshOutput.textContent = `Refresh error: ${err}`;
-      logEvent(`Refresh error: ${err}`, "err");
+      refreshOutput.textContent = `Refresh error: ${err.message}`;
+      logEvent(`Refresh error: ${err.message}`, "err");
     }
   }
 
   connectAnonBtn.addEventListener("click", () => connectAs(null));
   connectUserBtn.addEventListener("click", () => connectAs("User"));
   connectAdminBtn.addEventListener("click", () => connectAs("Admin"));
-  disconnectBtn.addEventListener("click", disconnect);
+  disconnectBtn.addEventListener("click", async () => {
+    try {
+      const state = await postJson("/api/disconnect", {});
+      applyState(state);
+    } catch (err) {
+      logEvent(`Disconnect error: ${err.message}`, "err");
+    }
+  });
 
   elevateAdminBtn.addEventListener("click", () => performRefresh("Admin"));
   rotateUserBtn.addEventListener("click", () => performRefresh(currentRole === "Admin" ? "Admin" : "User"));
 
   test400Btn.addEventListener("click", async () => {
-    const resp = await fetch(`/hubs/enterprise/refresh?id=${encodeURIComponent(capturedConnectionToken)}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${currentToken}` },
-    });
-    const text = await resp.text();
-    refreshOutput.textContent = `Query-only ?id= (no X-SignalR-Connection-Token) -> HTTP ${resp.status}\n${text}`;
-    logEvent(`Security test (missing header): HTTP ${resp.status} (expected 400)`, resp.status === 400 ? "ok" : "err");
+    try {
+      const res = await postJson("/api/refresh/test-400", {});
+      refreshOutput.textContent = `Query-only ?id= (no X-SignalR-Connection-Token) -> HTTP ${res.status}\n${res.body}`;
+    } catch (err) {
+      refreshOutput.textContent = `Test 400 error: ${err.message}`;
+    }
   });
 
   test403Btn.addEventListener("click", async () => {
-    const otherJwt = await mintJwt("impostor-user", "Admin", currentGen + 1);
-    const resp = await fetch("/hubs/enterprise/refresh", {
-      method: "POST",
-      headers: {
-        "X-SignalR-Connection-Token": capturedConnectionToken,
-        Authorization: `Bearer ${otherJwt.token}`,
-      },
-    });
-    const text = await resp.text();
-    refreshOutput.textContent = `Cross-user JWT ('impostor-user' on '${currentUserId}' socket) -> HTTP ${resp.status}\n${text}`;
-    logEvent(`Security test (cross-user JWT): HTTP ${resp.status} (expected 403)`, resp.status === 403 ? "ok" : "err");
-  });
-
-  callPublicBtn.addEventListener("click", async () => {
     try {
-      const res = await connection.invoke("PublicStatus");
-      logEvent(`PublicStatus => ${JSON.stringify(res)}`, "ok");
+      const res = await postJson("/api/refresh/test-403", {});
+      refreshOutput.textContent = `Cross-user JWT ('impostor-user') -> HTTP ${res.status}\n${res.body}`;
     } catch (err) {
-      logEvent(`PublicStatus failed: ${err}`, "err");
+      refreshOutput.textContent = `Test 403 error: ${err.message}`;
     }
   });
 
-  callWhoAmIBtn.addEventListener("click", async () => {
-    try {
-      const id = await connection.invoke("WhoAmI");
-      currentRole = id.role;
-      currentGen = id.tokenGeneration;
-      updateRoleBadge();
-      logEvent(`WhoAmI => ${JSON.stringify(id)}`, "ok");
-    } catch (err) {
-      logEvent(`WhoAmI denied: ${err}`, "err");
-    }
-  });
+  callPublicBtn.addEventListener("click", () => postJson("/api/invoke/public-status", {}).catch(() => {}));
+  callWhoAmIBtn.addEventListener("click", () => postJson("/api/invoke/who-am-i", {}).catch(() => {}));
+  callAdminBtn.addEventListener("click", () =>
+    postJson("/api/invoke/admin-alert", {
+      message: adminAlertInput.value.trim() || "Live elevated Admin alert!",
+    }).catch(() => {})
+  );
+  callNotifyBtn.addEventListener("click", () =>
+    postJson("/api/invoke/notify-user", {
+      targetUserId: targetUserInput.value.trim() || "bob",
+      message: userMsgInput.value.trim() || "Hello!",
+    }).catch(() => {})
+  );
 
-  callAdminBtn.addEventListener("click", async () => {
-    const msg = adminAlertInput.value.trim() || "Admin broadcast!";
-    try {
-      await connection.invoke("BroadcastAdminAlert", msg);
-      logEvent(`BroadcastAdminAlert succeeded!`, "accent");
-    } catch (err) {
-      logEvent(`BroadcastAdminAlert denied (Admin policy required): ${err}`, "err");
-    }
-  });
+  function connectEvents() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "log") {
+          logEvent(msg.text, msg.level || "");
+        } else if (msg.type === "state") {
+          applyState(msg);
+        }
+      } catch (_) {}
+    };
+  }
 
-  callNotifyBtn.addEventListener("click", async () => {
-    const target = targetUserInput.value.trim() || "bob";
-    const msg = userMsgInput.value.trim() || "Hello!";
+  async function boot() {
+    startExpCountdown();
     try {
-      await connection.invoke("NotifyUser", target, msg);
-      logEvent(`NotifyUser('${target}', "${msg}") sent via Clients.User(...)`, "ok");
+      const resp = await fetch("/api/state");
+      const state = await resp.json();
+      if (state.userId) userIdInput.value = state.userId;
+      applyState(state);
+      eventLog.innerHTML = "";
+      for (const entry of state.events || []) {
+        logEvent(entry.text, entry.level || "");
+      }
+      connectEvents();
     } catch (err) {
-      logEvent(`NotifyUser denied: ${err}`, "err");
+      connStatusEl.textContent = "Client UI Offline";
+      connStatusEl.className = "pill pill-err";
+      logEvent(`Failed to load /api/state: ${err}`, "err");
     }
-  });
+  }
 
-  // Auto-connect as Reader (User) on page load so the user can immediately test Admin denial & POST /refresh elevation!
-  connectAs("User");
+  boot();
 })();

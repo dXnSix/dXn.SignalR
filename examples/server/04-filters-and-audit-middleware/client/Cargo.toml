@@ -9,7 +9,10 @@ publish = false
 
 [dependencies]
 dxn-signalr-client = { path = "../../../../crates/dxn-signalr-client" }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query", "json"] }
 env_logger = "0.11"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 log = "0.4.29"
 serde = { version = "1.0.228", features = ["derive"] }
-tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "time", "signal"] }
+serde_json = "1.0.149"
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "net", "time", "sync", "signal"] }

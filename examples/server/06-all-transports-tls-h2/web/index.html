@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>06 — All Transports, Stateful Reconnect &amp; TLS/HTTP2 · dXn.SignalR</title>
+  <title>06 — All Transports, Stateful Reconnect &amp; TLS/HTTP2 Client · dXn.SignalR</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge">06 · WS + SSE + LongPolling + StatefulReconnect + TLS/H2</span>
-        <h1>Multi-Transport &amp; TLS/HTTP2 Tester</h1>
+        <span class="badge">06 · Rust dxn-signalr-client → WS + SSE + LongPolling + StatefulReconnect + TLS/H2</span>
+        <h1>Multi-Transport &amp; TLS/HTTP2 Workbench</h1>
       </div>
       <div class="status-cluster">
         <span id="connStatus" class="pill pill-warn">Connecting…</span>
@@ -39,6 +39,14 @@
         </div>
 
         <div class="control-group">
+          <span class="group-label">HTTP / TLS Stack</span>
+          <div class="segmented" role="group" aria-label="HTTP Stack">
+            <button class="seg-btn" data-stack="http1" type="button">HTTP/1.1</button>
+            <button id="stackTlsH2Btn" class="seg-btn active" data-stack="tls_h2" type="button">HTTPS + HTTP/2 (TLS RFC 8441)</button>
+          </div>
+        </div>
+
+        <div class="control-group">
           <span class="group-label">Resilience</span>
           <label class="toggle-chip">
             <input id="statefulToggle" type="checkbox" checked />
@@ -51,8 +59,9 @@
         </div>
       </div>
       <p id="transportHint" class="hint mt-sm">
-        Switching transports negotiates a fresh SignalR connection to <code>/hubs/transport</code>
-        and calls <code>InspectConnection</code> on the Tokio server to verify the active transport and transfer format.
+        Switching transports reconnects the local Rust <code>dxn-signalr-client</code> directly to
+        <code>all-transports-tls-h2-server</code> (including real <code>rustls</code> TLS + HTTP/2
+        RFC 8441 Extended CONNECT WebSockets) and calls <code>InspectConnection</code>.
       </p>
     </section>
 
@@ -106,8 +115,9 @@
         </div>
         <p class="hint">
           Aspire generates an ephemeral dev CA and certificate so <code>all-transports-tls-h2-server</code>
-          simultaneously serves HTTP/1.1 and <code>rustls</code> TLS with ALPN <code>["h2", "http/1.1"]</code>
-          and RFC 8441 Extended <code>CONNECT</code> WebSockets.
+          serves HTTP/1.1 and <code>rustls</code> TLS with ALPN <code>["h2", "http/1.1"]</code> and
+          RFC 8441 Extended <code>CONNECT</code> WebSockets. Rust <code>dxn-signalr-client</code> trusts
+          the ephemeral CA via <code>with_additional_root_certificates_pem</code>.
         </p>
         <div class="kv-list mt-sm">
           <div class="kv"><span>HTTP/1.1 Endpoint</span><code id="infoHttp">—</code></div>
@@ -122,8 +132,6 @@
     </section>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
-  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -1,11 +1,6 @@
-use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use axum::{
-    http::{header, StatusCode},
-    response::{IntoResponse, Response},
-    routing::get,
-    Json, Router,
-};
+use axum::{routing::get, Json, Router};
 use dxn_signalr_protocol::{
     BoxFuture, HubProtocolKind, MessageType, OutboundMessage, SerializedFrame,
     StatefulMessageBuffer, TransferFormat, TransportKind, Transports,
@@ -464,42 +459,6 @@ fn load_tls_materials(
     Ok((certs, key))
 }
 
-#[derive(Clone)]
-struct WebAssets {
-    web_root: PathBuf,
-    vendor_dir: PathBuf,
-}
-
-impl WebAssets {
-    fn from_env() -> Self {
-        let web_root = std::env::var("WEB_ROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("web"));
-        let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
-        Self {
-            web_root,
-            vendor_dir,
-        }
-    }
-
-    async fn serve_file(path: PathBuf, content_type: &'static str) -> Response {
-        match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
-            Ok(Ok(bytes)) => (
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, content_type),
-                    (header::CACHE_CONTROL, "no-store"),
-                ],
-                bytes,
-            )
-                .into_response(),
-            _ => (StatusCode::NOT_FOUND, "asset not found").into_response(),
-        }
-    }
-}
-
 fn env_port(names: &[&str]) -> Option<u16> {
     for name in names {
         if let Ok(raw) = std::env::var(name) {
@@ -628,48 +587,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ca_path = std::env::var("TLS_CA_PATH").ok();
     let info_manager = manager.clone();
 
-    let assets = WebAssets::from_env();
-    let idx_path = assets.web_root.join("index.html");
-    let app_js_path = assets.web_root.join("app.js");
-    let css_path = assets.web_root.join("style.css");
-    let signalr_js_path = assets
-        .vendor_dir
-        .join("@microsoft/signalr/dist/browser/signalr.min.js");
-    let msgpack_js_path = assets
-        .vendor_dir
-        .join("@microsoft/signalr-protocol-msgpack/dist/browser/signalr-protocol-msgpack.min.js");
-
     let app = Router::new()
         .route(
             "/",
-            get(move || WebAssets::serve_file(idx_path.clone(), "text/html; charset=utf-8")),
-        )
-        .route(
-            "/app.js",
-            get(move || {
-                WebAssets::serve_file(app_js_path.clone(), "application/javascript; charset=utf-8")
-            }),
-        )
-        .route(
-            "/style.css",
-            get(move || WebAssets::serve_file(css_path.clone(), "text/css; charset=utf-8")),
-        )
-        .route(
-            "/vendor/signalr.min.js",
-            get(move || {
-                WebAssets::serve_file(
-                    signalr_js_path.clone(),
-                    "application/javascript; charset=utf-8",
-                )
-            }),
-        )
-        .route(
-            "/vendor/signalr-protocol-msgpack.min.js",
-            get(move || {
-                WebAssets::serve_file(
-                    msgpack_js_path.clone(),
-                    "application/javascript; charset=utf-8",
-                )
+            get(move || async move {
+                Json(serde_json::json!({
+                    "service": "all-transports-tls-h2-server",
+                    "example": "06-all-transports-tls-h2",
+                    "role": "signalr-backend",
+                    "hub": "/hubs/transport",
+                    "httpUrl": format!("http://127.0.0.1:{}", bound_http.port()),
+                    "httpsUrl": bound_https_port.map(|p| format!("https://127.0.0.1:{p}")),
+                    "alpn": ["h2", "http/1.1"],
+                    "http2ExtendedConnect": true,
+                    "transports": ["WebSockets", "ServerSentEvents", "LongPolling"],
+                    "protocols": ["json", "messagepack"],
+                    "statefulReconnect": true,
+                    "routes": {
+                        "info": "GET /",
+                        "serverInfo": "GET /api/info",
+                        "health": "GET /health",
+                        "hub": "/hubs/transport"
+                    },
+                    "note": "Pure SignalR backend API. Open the all-transports-tls-h2-client HTTP URL in Aspire Dashboard for the interactive UI powered by dxn-signalr-client."
+                }))
             }),
         )
         .route(

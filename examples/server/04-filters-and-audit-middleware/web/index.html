@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>04 — Hub Filters &amp; Audit Middleware · dXn.SignalR</title>
+  <title>04 — Hub Filters &amp; Audit Middleware Client · dXn.SignalR</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="badge">04 · 3-Stage HubFilter Pipeline</span>
+        <span class="badge">04 · Rust dxn-signalr-client → 3-Stage HubFilter Pipeline</span>
         <h1>Filter Pipeline &amp; Rate-Limit Playground</h1>
       </div>
       <div class="status-cluster">
@@ -47,7 +47,7 @@
 
     <section class="grid-main">
       <article class="panel">
-        <h2>Interactive Order Invoker</h2>
+        <h2>Interactive Order Invoker (via Rust <code>dxn-signalr-client</code>)</h2>
         <form id="orderForm" class="form-grid mt-sm">
           <label class="field">
             <span>Symbol</span>
@@ -84,8 +84,8 @@
           <button id="reloadAuditBtn" class="btn-link" type="button">Reload Trail</button>
         </div>
         <p class="hint">
-          Updated in real time by <code>AuditLoggingFilter</code> for both this browser and the
-          always-running Rust companion client.
+          <code>AuditEvent</code> notifications received by Rust <code>dxn-signalr-client</code> and
+          pushed live to your browser via SSE.
         </p>
         <div class="table-wrap mt-sm">
           <table class="audit-table">
@@ -104,7 +104,6 @@
     </section>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

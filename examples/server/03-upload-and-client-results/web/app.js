@@ -33,12 +33,8 @@
   const rpcResult = document.getElementById("rpcResult");
   const activityLog = document.getElementById("activityLog");
 
-  const browserWorkerName = `browser-worker-${Math.floor(100 + Math.random() * 900)}`;
   let selfConnectionId = "";
-  let pendingResolver = null;
-  let pendingCount = 0;
-
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let pendingRequestId = null;
 
   function logActivity(text, cls = "") {
     const line = document.createElement("div");
@@ -51,6 +47,52 @@
     }
   }
 
+  function showApprovalBanner(requestId, batchId, itemCount) {
+    pendingRequestId = requestId;
+    approvalTitle.textContent = `Approve batch "${batchId}" (${itemCount} items)?`;
+    approvalDetails.textContent =
+      "The Tokio server invoked SingleClientProxy::invoke_core(\"ConfirmBatch\") on console-worker-rust.";
+    approvalBanner.classList.remove("hidden");
+  }
+
+  function hideApprovalBanner() {
+    pendingRequestId = null;
+    approvalBanner.classList.add("hidden");
+  }
+
+  function renderWorkers(workers) {
+    const previous = workerSelect.value;
+    workerSelect.innerHTML = "";
+    for (const w of workers || []) {
+      const opt = document.createElement("option");
+      opt.value = w.connectionId;
+      const isSelf = w.connectionId === selfConnectionId;
+      const tag = isSelf
+        ? "Interactive Rust Client (Approve in UI)"
+        : w.kind === "rust"
+          ? "Autonomous Rust Edge Worker"
+          : w.kind;
+      opt.textContent = `${w.workerName} — ${tag}`;
+      workerSelect.appendChild(opt);
+    }
+    if (previous && (workers || []).some((w) => w.connectionId === previous)) {
+      workerSelect.value = previous;
+    } else if (selfConnectionId) {
+      workerSelect.value = selfConnectionId;
+    }
+  }
+
+  async function postJson(url, payload) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+    return body;
+  }
+
   sampleCountInput.addEventListener("input", () => {
     sampleCountVal.textContent = sampleCountInput.value;
   });
@@ -58,210 +100,155 @@
     sampleDelayVal.textContent = sampleDelayInput.value;
   });
 
-  const connection = new signalR.HubConnectionBuilder()
-    .withUrl("/hubs/telemetry")
-    .withAutomaticReconnect()
-    .configureLogging(signalR.LogLevel.Warning)
-    .build();
-  connection.serverTimeoutInMilliseconds = 120000;
+  async function respondApproval(accepted) {
+    if (pendingRequestId === null) return;
+    const reqId = pendingRequestId;
+    hideApprovalBanner();
+    try {
+      await postJson("/api/rpc/respond", { requestId: reqId, accepted });
+    } catch (err) {
+      logActivity(`Failed to respond to ConfirmBatch: ${err.message}`, "err");
+    }
+  }
 
-  // Register client-result RPC handlers BEFORE start().
-  connection.on("ConfirmBatch", (batchId, itemCount) => {
-    logActivity(`Incoming server RPC ConfirmBatch("${batchId}", ${itemCount}) — awaiting user decision`, "warn");
-    pendingCount += 1;
-    return new Promise((resolve) => {
-      pendingResolver = (accepted) => {
-        pendingCount = Math.max(0, pendingCount - 1);
-        approvalBanner.classList.add("hidden");
-        pendingResolver = null;
-        logActivity(`Browser answered ConfirmBatch("${batchId}") -> accepted=${accepted}`, accepted ? "ok" : "err");
-        resolve({
-          batchId,
-          workerName: browserWorkerName,
-          accepted,
-        });
-      };
-      approvalTitle.textContent = `Approve batch "${batchId}" (${itemCount} items)?`;
-      approvalDetails.textContent =
-        "The server invoked SingleClientProxy::invoke_core(\"ConfirmBatch\") on this browser connection.";
-      approvalBanner.classList.remove("hidden");
-    });
-  });
-
-  connection.on("HealthCheck", () => {
-    const payload = {
-      workerName: browserWorkerName,
-      healthy: true,
-      queueDepth: pendingCount,
-    };
-    logActivity(`Browser answered server HealthCheck -> ${JSON.stringify(payload)}`, "ok");
-    return payload;
-  });
-
-  connection.on("UploadActivity", (summary) => {
-    logActivity(summary, "ok");
-  });
-
-  connection.on("WorkersUpdated", () => {
-    refreshWorkers();
-  });
-
-  approveRpcBtn.addEventListener("click", () => {
-    if (pendingResolver) pendingResolver(true);
-  });
-  rejectRpcBtn.addEventListener("click", () => {
-    if (pendingResolver) pendingResolver(false);
-  });
+  approveRpcBtn.addEventListener("click", () => respondApproval(true));
+  rejectRpcBtn.addEventListener("click", () => respondApproval(false));
 
   async function refreshWorkers() {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
     try {
-      const workers = await connection.invoke("ListWorkers");
-      const previous = workerSelect.value;
-      workerSelect.innerHTML = "";
-      for (const w of workers) {
-        const opt = document.createElement("option");
-        opt.value = w.connectionId;
-        const isSelf = w.connectionId === selfConnectionId;
-        const tag = isSelf ? "Browser (This Tab)" : w.kind === "rust" ? "Rust Companion Worker" : "Remote Worker";
-        opt.textContent = `${w.workerName} — ${tag}`;
-        workerSelect.appendChild(opt);
-      }
-      if (previous && workers.some((w) => w.connectionId === previous)) {
-        workerSelect.value = previous;
-      }
+      const resp = await fetch("/api/workers");
+      const data = await resp.json();
+      if (resp.ok) renderWorkers(data.workers);
     } catch (err) {
       logActivity(`ListWorkers failed: ${err}`, "err");
     }
   }
 
+  refreshWorkersBtn.addEventListener("click", refreshWorkers);
+
   startTelemetryBtn.addEventListener("click", async () => {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
-    const sensorId = sensorIdInput.value.trim() || "browser-rack-01";
-    const total = parseInt(sampleCountInput.value, 10) || 25;
+    const sensorId = sensorIdInput.value.trim() || "rust-console-rack-01";
+    const sampleCount = parseInt(sampleCountInput.value, 10) || 25;
     const delayMs = parseInt(sampleDelayInput.value, 10) || 40;
 
     startTelemetryBtn.disabled = true;
     telemetryBar.style.width = "0%";
-    telemetryResult.textContent = "Streaming samples…";
-    const startedAt = performance.now();
+    telemetryMetrics.textContent = `Streaming 0 / ${sampleCount} samples…`;
+    telemetryResult.textContent = "Streaming samples via Rust dxn-signalr-client…";
 
     try {
-      const subject = new signalR.Subject();
-      const invokePromise = connection.invoke("IngestReadings", subject);
-
-      for (let seq = 1; seq <= total; seq += 1) {
-        const celsius = Number((20 + Math.sin(seq / 4) * 3.5 + (seq % 5) * 0.4).toFixed(2));
-        subject.next({ sensorId, celsius, seq });
-        const elapsedSec = Math.max((performance.now() - startedAt) / 1000, 0.001);
-        const rate = (seq / elapsedSec).toFixed(1);
-        telemetryBar.style.width = `${Math.round((seq / total) * 100)}%`;
-        telemetryMetrics.textContent = `${seq} / ${total} samples · ${rate} samples/sec`;
-        await sleep(delayMs);
-      }
-      subject.complete();
-
-      const report = await invokePromise;
+      const report = await postJson("/api/upload/telemetry", { sensorId, sampleCount, delayMs });
+      telemetryBar.style.width = "100%";
       telemetryResult.textContent = JSON.stringify(report, null, 2);
     } catch (err) {
-      telemetryResult.textContent = `Upload failed: ${err}`;
-      logActivity(`IngestReadings error: ${err}`, "err");
+      telemetryResult.textContent = `Upload failed: ${err.message}`;
+      logActivity(`IngestReadings error: ${err.message}`, "err");
     } finally {
       startTelemetryBtn.disabled = false;
     }
   });
 
   startChunksBtn.addEventListener("click", async () => {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
     const fileName = fileNameInput.value.trim() || "upload.txt";
-    const lines = chunkTextInput.value
-      .split(/\r?\n/)
-      .filter((l) => l.length > 0)
-      .map((l) => `${l}\n`);
+    const lines = chunkTextInput.value.split(/\r?\n/).filter((l) => l.length > 0);
     if (lines.length === 0) return;
 
     startChunksBtn.disabled = true;
     chunkBar.style.width = "0%";
-    chunkResult.textContent = "Streaming file chunks…";
+    chunkMetrics.textContent = `Streaming 0 / ${lines.length} chunks…`;
+    chunkResult.textContent = "Streaming file chunks via Rust dxn-signalr-client…";
 
     try {
-      const subject = new signalR.Subject();
-      const invokePromise = connection.invoke("UploadChunks", fileName, subject);
-      let sentBytes = 0;
-
-      for (let i = 0; i < lines.length; i += 1) {
-        subject.next(lines[i]);
-        sentBytes += lines[i].length;
-        chunkBar.style.width = `${Math.round(((i + 1) / lines.length) * 100)}%`;
-        chunkMetrics.textContent = `${i + 1} / ${lines.length} chunks · ${sentBytes} bytes`;
-        await sleep(60);
-      }
-      subject.complete();
-
-      const summary = await invokePromise;
+      const summary = await postJson("/api/upload/chunks", { fileName, lines });
+      chunkBar.style.width = "100%";
       chunkResult.textContent = JSON.stringify(summary, null, 2);
     } catch (err) {
-      chunkResult.textContent = `Chunk upload failed: ${err}`;
-      logActivity(`UploadChunks error: ${err}`, "err");
+      chunkResult.textContent = `Chunk upload failed: ${err.message}`;
+      logActivity(`UploadChunks error: ${err.message}`, "err");
     } finally {
       startChunksBtn.disabled = false;
     }
   });
 
   requestApprovalBtn.addEventListener("click", async () => {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
-    const targetId = workerSelect.value || selfConnectionId;
+    const targetConnectionId = workerSelect.value || selfConnectionId;
     const batchId = batchIdInput.value.trim() || "batch-live-001";
     const itemCount = parseInt(batchCountInput.value, 10) || 1;
-    const t0 = performance.now();
-    rpcResult.textContent = `Waiting for ConfirmBatch client result from ${targetId}…`;
+    rpcResult.textContent = `Waiting for ConfirmBatch client result from ${targetConnectionId}…`;
     try {
-      const ack =
-        targetId === selfConnectionId
-          ? await connection.invoke("DispatchWorkWithConfirmation", batchId, itemCount)
-          : await connection.invoke("DispatchWorkToWorker", targetId, batchId, itemCount);
-      const ms = Math.round(performance.now() - t0);
-      rpcResult.textContent = `Completed in ${ms} ms:\n${JSON.stringify(ack, null, 2)}`;
+      const res = await postJson("/api/rpc/confirm", { targetConnectionId, batchId, itemCount });
+      rpcResult.textContent = `Completed in ${res.elapsedMs} ms:\n${JSON.stringify(res.ack, null, 2)}`;
     } catch (err) {
-      rpcResult.textContent = `RPC failed: ${err}`;
-      logActivity(`ConfirmBatch RPC failed: ${err}`, "err");
+      rpcResult.textContent = `RPC failed: ${err.message}`;
+      logActivity(`ConfirmBatch RPC failed: ${err.message}`, "err");
     }
   });
 
   probeHealthBtn.addEventListener("click", async () => {
-    if (connection.state !== signalR.HubConnectionState.Connected) return;
-    const targetId = workerSelect.value || selfConnectionId;
-    const t0 = performance.now();
-    rpcResult.textContent = `Probing HealthCheck on ${targetId}…`;
+    const targetConnectionId = workerSelect.value || selfConnectionId;
+    rpcResult.textContent = `Probing HealthCheck on ${targetConnectionId}…`;
     try {
-      const health =
-        targetId === selfConnectionId
-          ? await connection.invoke("ProbeWorkerHealth")
-          : await connection.invoke("ProbeSpecificWorkerHealth", targetId);
-      const ms = Math.round(performance.now() - t0);
-      rpcResult.textContent = `Completed in ${ms} ms:\n${JSON.stringify(health, null, 2)}`;
+      const res = await postJson("/api/rpc/health", { targetConnectionId });
+      rpcResult.textContent = `Completed in ${res.elapsedMs} ms:\n${JSON.stringify(res.health, null, 2)}`;
     } catch (err) {
-      rpcResult.textContent = `HealthCheck failed: ${err}`;
-      logActivity(`HealthCheck RPC failed: ${err}`, "err");
+      rpcResult.textContent = `HealthCheck failed: ${err.message}`;
+      logActivity(`HealthCheck RPC failed: ${err.message}`, "err");
     }
   });
 
-  refreshWorkersBtn.addEventListener("click", refreshWorkers);
+  function connectEvents() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "activity") {
+          logActivity(msg.text, msg.level || "");
+        } else if (msg.type === "workers") {
+          renderWorkers(msg.workers);
+        } else if (msg.type === "approvalRequest") {
+          showApprovalBanner(msg.requestId, msg.batchId, msg.itemCount);
+        } else if (msg.type === "approvalResolved") {
+          if (pendingRequestId === msg.requestId) hideApprovalBanner();
+        } else if (msg.type === "telemetryProgress") {
+          const pct = Math.round((msg.sent / Math.max(1, msg.total)) * 100);
+          telemetryBar.style.width = `${pct}%`;
+          telemetryMetrics.textContent = `${msg.sent} / ${msg.total} samples · ${msg.rate} samples/sec`;
+        } else if (msg.type === "chunkProgress") {
+          const pct = Math.round((msg.sent / Math.max(1, msg.total)) * 100);
+          chunkBar.style.width = `${pct}%`;
+          chunkMetrics.textContent = `${msg.sent} / ${msg.total} chunks · ${msg.bytes} bytes`;
+        }
+      } catch (_) {}
+    };
+  }
 
   async function boot() {
     try {
-      await connection.start();
-      const info = await connection.invoke("RegisterWorker", browserWorkerName, "browser");
-      selfConnectionId = info.connectionId;
-      selfConnIdEl.textContent = `${info.workerName} (${info.connectionId})`;
-      connStatusEl.textContent = "Connected";
-      connStatusEl.className = "pill pill-ok";
-      logActivity(`Connected and registered as ${info.workerName}`, "ok");
-      await refreshWorkers();
+      const resp = await fetch("/api/state");
+      const state = await resp.json();
+      if (state.selfWorker) {
+        selfConnectionId = state.selfWorker.connectionId;
+        selfConnIdEl.textContent = `${state.selfWorker.workerName} (${state.selfWorker.connectionId})`;
+      }
+      connStatusEl.textContent = state.connected ? "Connected (Rust Client)" : "Disconnected";
+      connStatusEl.className = `pill ${state.connected ? "pill-ok" : "pill-err"}`;
+      renderWorkers(state.workers || []);
+      activityLog.innerHTML = "";
+      for (const entry of state.activity || []) {
+        logActivity(entry.text, entry.level || "");
+      }
+      if (state.pendingApproval) {
+        showApprovalBanner(
+          state.pendingApproval.requestId,
+          state.pendingApproval.batchId,
+          state.pendingApproval.itemCount
+        );
+      }
+      connectEvents();
     } catch (err) {
-      connStatusEl.textContent = "Connection Failed";
+      connStatusEl.textContent = "Client UI Offline";
       connStatusEl.className = "pill pill-err";
-      logActivity(`Failed to connect: ${err}`, "err");
+      logActivity(`Failed to load /api/state: ${err}`, "err");
     }
   }
 
