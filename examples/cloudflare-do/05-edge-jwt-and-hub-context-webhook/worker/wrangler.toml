@@ -1,0 +1,11 @@
+name = "dxn-signalr-ex-05-edge-jwt-webhook"
+main = "build/worker/shim.mjs"
+compatibility_date = "2025-05-01"
+
+[[durable_objects.bindings]]
+name = "SIGNALR_HUB"
+class_name = "OrdersHubDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OrdersHubDO"]

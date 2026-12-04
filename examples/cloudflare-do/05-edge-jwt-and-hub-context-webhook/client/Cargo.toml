@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "cf-do-05-jwt-webhook-client"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+description = "Live dxn-signalr-client demo driver for Example 05 (Edge HS256 JWT + Webhook HubContext)."
+
+[dependencies]
+dxn-signalr-client = { path = "../../../../crates/dxn-signalr-client" }
+dxn-signalr-cloudflare = { path = "../../../../crates/dxn-signalr-cloudflare" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync"] }
+url = "2.5"

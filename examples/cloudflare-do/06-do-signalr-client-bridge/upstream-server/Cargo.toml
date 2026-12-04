@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "cf-do-06-upstream-server"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+description = "Upstream Tokio SignalR server subscribed to by the Cloudflare Durable Object bridge."
+
+[[bin]]
+name = "cf-do-06-upstream-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query", "ws", "json"] }
+dxn-signalr-protocol = { path = "../../../../crates/dxn-signalr-protocol" }
+dxn-signalr-server = { path = "../../../../crates/dxn-signalr-server" }
+dxn-signalr-server-tokio = { path = "../../../../crates/dxn-signalr-server-tokio", features = ["axum"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "net", "time", "sync"] }

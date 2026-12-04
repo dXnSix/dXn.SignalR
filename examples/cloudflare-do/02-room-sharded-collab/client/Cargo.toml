@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "cf-do-02-room-collab-client"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+description = "Live dxn-signalr-client demo driver for Example 02 (Room-Sharded Collaborative DO)."
+
+[dependencies]
+dxn-signalr-client = { path = "../../../../crates/dxn-signalr-client" }
+serde = { version = "1.0.228", features = ["derive"] }
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "time", "sync"] }
+url = "2.5"

@@ -1,0 +1,11 @@
+name = "dxn-signalr-ex-01-single-do-chat"
+main = "build/worker/shim.mjs"
+compatibility_date = "2025-05-01"
+
+[[durable_objects.bindings]]
+name = "SIGNALR_HUB"
+class_name = "SignalRHubDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalRHubDO"]
