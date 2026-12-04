@@ -49,6 +49,10 @@ tmp-playwright/
 .references/
 [Dd]ocs/dist/
 
+# Cloudflare Workers / Wrangler build & local persistence output
+.wrangler/
+tests/cloudflare-fixture/build/
+
 # Build output
 bin/
 obj/

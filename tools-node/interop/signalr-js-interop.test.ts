@@ -30,7 +30,7 @@ function waitForEvent<T>(
   methodName: string,
   timeoutMs = 10_000,
 ): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
+  const promise = new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error(`Timed out waiting for '${methodName}'`)),
       timeoutMs,
@@ -40,6 +40,9 @@ function waitForEvent<T>(
       resolve((args.length === 1 ? args[0] : args) as T);
     });
   });
+  // Prevent unhandled rejection noise if an earlier assertion in the same test fails first.
+  promise.catch(() => {});
+  return promise;
 }
 
 describe(`@microsoft/signalr JS client interop against ${serverKind}`, () => {
@@ -185,11 +188,15 @@ describe(`@microsoft/signalr JS client interop against ${serverKind}`, () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             method: "ReceiveBroadcast",
+            args: ["js-multi-shard"],
             message: "js-multi-shard",
             shard: null,
           }),
         });
-        expect(res.ok).toBe(true);
+        const bodyText = res.ok ? "" : await res.text();
+        expect(res.ok, `POST /e2e/hub-context/broadcast failed (${res.status}): ${bodyText}`).toBe(
+          true,
+        );
         expect(await aMsg).toBe("js-multi-shard");
         expect(await bMsg).toBe("js-multi-shard");
       } finally {

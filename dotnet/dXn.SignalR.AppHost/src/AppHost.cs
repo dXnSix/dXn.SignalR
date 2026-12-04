@@ -133,19 +133,28 @@ if(IsServerEnabled("cloudflare", defaultValue: false))
       WorkerBuildToolchain.InstallArguments(workerBuildVersion, workerBuildRoot));
   workerBuildCli.WithEnvironment("DXN_SIGNALR_WORKER_BUILD_VERSION", workerBuildVersion);
 
+  string cfFixtureDir = Path.Combine(repositoryRoot, WorkerBuildToolchain.FixtureDirectory);
+  string workerBuildBinDir = Path.Combine(workerBuildRoot, "bin");
+  string existingPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+  string cfPath = string.IsNullOrEmpty(existingPath)
+    ? workerBuildBinDir
+    : $"{workerBuildBinDir}{Path.PathSeparator}{existingPath}";
+
   IResourceBuilder<ExecutableResource> cfFixtureBuild = builder
     .AddExecutable(
       "cf-fixture-build",
       workerBuildExecutable,
-      Path.Combine(repositoryRoot, WorkerBuildToolchain.FixtureDirectory),
+      cfFixtureDir,
       "--release")
     .WaitForCompletion(workerBuildCli);
 
+  string wranglerPersistDir = Path.Combine(repositoryRoot, "artifacts-temp", "wrangler-state");
   IResourceBuilder<ExecutableResource> cfService = builder
     .AddExecutable(
       "cf-signalr-test-service",
       "node",
-      Path.Combine(repositoryRoot, "tools-node"))
+      cfFixtureDir)
+    .WithEnvironment("PATH", cfPath)
     .WithHttpEndpoint(name: "http")
     .WithHttpHealthCheck("/health", endpointName: "http")
     .WaitForCompletion(cfFixtureBuild);
@@ -156,12 +165,14 @@ if(IsServerEnabled("cloudflare", defaultValue: false))
     context.Args.Add(WorkerBuildToolchain.WranglerEntryPoint(repositoryRoot));
     context.Args.Add("dev");
     context.Args.Add("--config");
-    context.Args.Add(WorkerBuildToolchain.WranglerConfigFromToolsNode);
+    context.Args.Add(Path.Combine(cfFixtureDir, "wrangler.toml"));
     context.Args.Add("--port");
     context.Args.Add(cfHttpEndpoint.Property(EndpointProperty.TargetPort));
     context.Args.Add("--ip");
     context.Args.Add("127.0.0.1");
     context.Args.Add("--local");
+    context.Args.Add("--persist-to");
+    context.Args.Add(wranglerPersistDir);
   });
 }
 
