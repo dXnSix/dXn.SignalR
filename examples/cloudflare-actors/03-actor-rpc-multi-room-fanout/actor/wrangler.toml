@@ -1,0 +1,15 @@
+name = "dxn-signalr-actor-rpc-multi-room"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+[[durable_objects.bindings]]
+name = "RoomActor"
+class_name = "RoomActor"
+
+[[durable_objects.bindings]]
+name = "DirectoryActor"
+class_name = "DirectoryActor"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomActor", "DirectoryActor"]
