@@ -1,0 +1,11 @@
+name = "dxn-signalr-actor-scheduled-alerts"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+[[durable_objects.bindings]]
+name = "AlertSchedulerActor"
+class_name = "AlertSchedulerActor"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AlertSchedulerActor"]

@@ -1,0 +1,11 @@
+name = "dxn-signalr-actor-bridge-domain"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+[[durable_objects.bindings]]
+name = "OrderWorkflowActor"
+class_name = "OrderWorkflowActor"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OrderWorkflowActor"]

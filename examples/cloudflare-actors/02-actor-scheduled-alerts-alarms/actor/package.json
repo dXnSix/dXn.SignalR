@@ -1,0 +1,23 @@
+{
+  "name": "dxn-signalr-example-actor-scheduled-alerts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev --local"
+  },
+  "dependencies": {
+    "@cloudflare/actors": "0.0.1-beta.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.171.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
+  }
+}
