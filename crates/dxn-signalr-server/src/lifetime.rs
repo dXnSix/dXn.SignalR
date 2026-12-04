@@ -1,7 +1,13 @@
 //! Hub lifetime manager abstraction (`HubLifetimeManager`) and in-memory default
 //! (`DefaultHubLifetimeManager`).
 
-use std::sync::Arc;
+use std::{
+    collections::HashSet,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
 
 use dxn_signalr_protocol::{BoxFuture, MaybeSendSync, OwnedCompletionOutcome, OwnedPayload};
 
@@ -10,8 +16,10 @@ use crate::{
     clients::ReturnTypeDescriptor,
     connection::{CancellationToken, HubConnectionContext, HubConnectionStore, HubGroupList},
     error::ServerError,
-    serialized::EncodedArg,
+    serialized::{EncodedArg, SerializedHubMessage, ServerHubMessage},
 };
+
+static NEXT_CLIENT_INVOCATION_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Frozen runtime-agnostic lifetime manager contract (`context.md` §3.3), matching ASP.NET Core's
 /// `HubLifetimeManager<THub>`.
@@ -317,163 +325,315 @@ impl DefaultHubLifetimeManager {
     }
 }
 
+async fn broadcast_to_connections(
+    connections: Vec<Arc<HubConnectionContext>>,
+    method: &str,
+    args: &[EncodedArg],
+    cancel: &CancellationToken,
+) -> Result<(), ServerError> {
+    if cancel.is_cancelled() {
+        return Err(ServerError::Cancelled);
+    }
+    if connections.is_empty() {
+        return Ok(());
+    }
+    let message = SerializedHubMessage::from_message(ServerHubMessage::Invocation {
+        invocation_id: None,
+        target: method.to_string(),
+        arguments: args.to_vec(),
+    });
+    for conn in connections {
+        if cancel.is_cancelled() {
+            return Err(ServerError::Cancelled);
+        }
+        // Per-recipient fault isolation: a single failing transport must never abort the fan-out.
+        let _ = conn.write_serialized(&message, cancel).await;
+    }
+    Ok(())
+}
+
 impl HubLifetimeManager for DefaultHubLifetimeManager {
     fn on_connected<'a>(
         &'a self,
-        _conn: Arc<HubConnectionContext>,
+        conn: Arc<HubConnectionContext>,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(
-            async move { todo!("Wave 2 (server-core): DefaultHubLifetimeManager::on_connected") },
-        )
+        Box::pin(async move {
+            self.connections.add(conn);
+            Ok(())
+        })
     }
 
     fn on_disconnected<'a>(
         &'a self,
-        _conn: Arc<HubConnectionContext>,
+        conn: Arc<HubConnectionContext>,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): DefaultHubLifetimeManager::on_disconnected")
+            let cid = conn.connection_id();
+            self.connections.remove(cid);
+            self.groups.remove_disconnected_connection(cid);
+            self.client_results.abort_connection(cid);
+            Ok(())
         })
     }
 
     fn send_all<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async move { todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_all") })
+        Box::pin(async move {
+            let conns = self.connections.all();
+            broadcast_to_connections(conns, method, args, &CancellationToken::none()).await
+        })
     }
 
     fn send_all_except<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
-        _excluded: &'a [String],
+        method: &'a str,
+        args: &'a [EncodedArg],
+        excluded: &'a [String],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_all_except")
+            let excluded_set: HashSet<&str> = excluded.iter().map(String::as_str).collect();
+            let conns: Vec<Arc<HubConnectionContext>> = self
+                .connections
+                .all()
+                .into_iter()
+                .filter(|c| !excluded_set.contains(c.connection_id()))
+                .collect();
+            broadcast_to_connections(conns, method, args, &CancellationToken::none()).await
         })
     }
 
     fn send_connection<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        conn_id: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_connection")
+            let Some(conn) = self.connections.get(conn_id) else {
+                return Ok(());
+            };
+            let msg = ServerHubMessage::Invocation {
+                invocation_id: None,
+                target: method.to_string(),
+                arguments: args.to_vec(),
+            };
+            let _ = conn.write_message(&msg, &CancellationToken::none()).await;
+            Ok(())
         })
     }
 
     fn send_connections<'a>(
         &'a self,
-        _conn_ids: &'a [String],
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        conn_ids: &'a [String],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_connections")
+            if self.connections.is_empty() || conn_ids.is_empty() {
+                return Ok(());
+            }
+            let mut seen = HashSet::with_capacity(conn_ids.len());
+            let mut targets = Vec::new();
+            for id in conn_ids {
+                if seen.insert(id.as_str()) {
+                    if let Some(conn) = self.connections.get(id) {
+                        targets.push(conn);
+                    }
+                }
+            }
+            broadcast_to_connections(targets, method, args, &CancellationToken::none()).await
         })
     }
 
     fn send_group<'a>(
         &'a self,
-        _group: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        group: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(
-            async move { todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_group") },
-        )
+        Box::pin(async move {
+            let Some(members) = self.groups.get(group) else {
+                return Ok(());
+            };
+            let conns: Vec<Arc<HubConnectionContext>> = members.into_values().collect();
+            broadcast_to_connections(conns, method, args, &CancellationToken::none()).await
+        })
     }
 
     fn send_group_except<'a>(
         &'a self,
-        _group: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
-        _excluded: &'a [String],
+        group: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        excluded: &'a [String],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_group_except")
+            let Some(members) = self.groups.get(group) else {
+                return Ok(());
+            };
+            let excluded_set: HashSet<&str> = excluded.iter().map(String::as_str).collect();
+            let conns: Vec<Arc<HubConnectionContext>> = members
+                .into_iter()
+                .filter(|(id, _)| !excluded_set.contains(id.as_str()))
+                .map(|(_, conn)| conn)
+                .collect();
+            broadcast_to_connections(conns, method, args, &CancellationToken::none()).await
         })
     }
 
     fn send_groups<'a>(
         &'a self,
-        _groups: &'a [String],
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        groups: &'a [String],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(
-            async move { todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_groups") },
-        )
+        Box::pin(async move {
+            let mut conns = Vec::new();
+            for group in groups {
+                if let Some(members) = self.groups.get(group) {
+                    conns.extend(members.into_values());
+                }
+            }
+            broadcast_to_connections(conns, method, args, &CancellationToken::none()).await
+        })
     }
 
     fn send_user<'a>(
         &'a self,
-        _user_id: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        user_id: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async move { todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_user") })
+        Box::pin(async move {
+            let conns: Vec<Arc<HubConnectionContext>> = self
+                .connections
+                .all()
+                .into_iter()
+                .filter(|c| c.user_identifier().as_deref() == Some(user_id))
+                .collect();
+            broadcast_to_connections(conns, method, args, &CancellationToken::none()).await
+        })
     }
 
     fn send_users<'a>(
         &'a self,
-        _user_ids: &'a [String],
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        user_ids: &'a [String],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(
-            async move { todo!("Wave 2 (server-core): DefaultHubLifetimeManager::send_users") },
-        )
+        Box::pin(async move {
+            let user_set: HashSet<&str> = user_ids.iter().map(String::as_str).collect();
+            let conns: Vec<Arc<HubConnectionContext>> = self
+                .connections
+                .all()
+                .into_iter()
+                .filter(|c| {
+                    c.user_identifier()
+                        .as_deref()
+                        .is_some_and(|u| user_set.contains(u))
+                })
+                .collect();
+            broadcast_to_connections(conns, method, args, &CancellationToken::none()).await
+        })
     }
 
     fn add_to_group<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _group: &'a str,
+        conn_id: &'a str,
+        group: &'a str,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(
-            async move { todo!("Wave 2 (server-core): DefaultHubLifetimeManager::add_to_group") },
-        )
+        Box::pin(async move {
+            if let Some(conn) = self.connections.get(conn_id) {
+                self.groups.add(conn, group);
+            }
+            Ok(())
+        })
     }
 
     fn remove_from_group<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _group: &'a str,
+        conn_id: &'a str,
+        group: &'a str,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): DefaultHubLifetimeManager::remove_from_group")
+            self.groups.remove(conn_id, group);
+            Ok(())
         })
     }
 
     fn invoke_connection<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        conn_id: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<OwnedPayload, ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): DefaultHubLifetimeManager::invoke_connection")
+            self.invoke_connection_with_cancellation(
+                conn_id,
+                method,
+                args,
+                &CancellationToken::none(),
+            )
+            .await
+        })
+    }
+
+    fn invoke_connection_with_cancellation<'a>(
+        &'a self,
+        conn_id: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<OwnedPayload, ServerError>> {
+        Box::pin(async move {
+            if cancel.is_cancelled() {
+                return Err(ServerError::Cancelled);
+            }
+            let conn = self.connections.get(conn_id).ok_or_else(|| {
+                ServerError::Io(format!("Connection '{conn_id}' does not exist."))
+            })?;
+            let invocation_id = format!(
+                "s-{}",
+                NEXT_CLIENT_INVOCATION_ID.fetch_add(1, Ordering::SeqCst)
+            );
+            let rx = self.client_results.add_invocation(
+                conn_id.to_string(),
+                invocation_id.clone(),
+                ReturnTypeDescriptor::of::<OwnedPayload>(),
+                cancel,
+            );
+            let msg = ServerHubMessage::Invocation {
+                invocation_id: Some(invocation_id.clone()),
+                target: method.to_string(),
+                arguments: args.to_vec(),
+            };
+            if let Err(err) = conn.write_message(&msg, cancel).await {
+                self.client_results.remove_invocation(&invocation_id);
+                return Err(err);
+            }
+            match rx.await {
+                Ok(res) => res,
+                Err(_) => Err(ServerError::ConnectionClosed(conn_id.to_string())),
+            }
         })
     }
 
     fn set_connection_result<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _invocation_id: &'a str,
-        _outcome: OwnedCompletionOutcome,
+        conn_id: &'a str,
+        invocation_id: &'a str,
+        outcome: OwnedCompletionOutcome,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): DefaultHubLifetimeManager::set_connection_result")
+            self.client_results
+                .try_complete_result(conn_id, invocation_id, outcome)
         })
     }
 
-    fn try_get_return_type(&self, _invocation_id: &str) -> Option<ReturnTypeDescriptor> {
-        todo!("Wave 2 (server-core): DefaultHubLifetimeManager::try_get_return_type")
+    fn try_get_return_type(&self, invocation_id: &str) -> Option<ReturnTypeDescriptor> {
+        self.client_results.try_get_return_type(invocation_id)
     }
 }

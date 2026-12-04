@@ -145,8 +145,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -157,7 +157,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.HubMethodActivityUsesResolvedHubMethodName`
@@ -186,8 +186,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -198,7 +198,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.HubMethodInvokesCreateActivities_ReadTraceHeaders`
@@ -227,8 +227,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -239,7 +239,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.StreamingHubMethodCreatesActivities`
@@ -268,8 +268,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -280,7 +280,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.StreamingHubMethodCreatesActivities_ReadTraceHeaders`
@@ -309,8 +309,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -321,7 +321,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.ExceptionInOnConnectedAsyncSetsActivityErrorState`
@@ -350,8 +350,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -362,7 +362,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.ExceptionInOnDisconnectedAsyncSetsActivityErrorState`
@@ -391,8 +391,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -403,7 +403,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.ExceptionInStreamingMethodSetsActivityErrorState`
@@ -432,8 +432,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -444,7 +444,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.ExceptionInHubMethodSetsActivityErrorState`
@@ -473,8 +473,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -485,7 +485,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
     /// Upstream: `HubConnectionHandlerTests.HubMethodActivityIncludesConnectionEndpointTags`
@@ -514,8 +514,8 @@ pub mod activity {
             "traceparent".into(),
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
         );
-        let _ = block_on(disp.on_connected(client.connection.clone())).unwrap();
-        let _ = block_on(disp.dispatch_action(
+        block_on(disp.on_connected(client.connection.clone())).unwrap();
+        block_on(disp.dispatch_action(
             client.connection.clone(),
             ServerAction::InvokeHub {
                 invocation_id: Some("1".into()),
@@ -526,7 +526,7 @@ pub mod activity {
             },
         ))
         .unwrap();
-        let _ = block_on(disp.on_disconnected(client.connection, None)).unwrap();
+        block_on(disp.on_disconnected(client.connection, None)).unwrap();
         assert!(!observer.0.lock().unwrap().is_empty());
     }
 }

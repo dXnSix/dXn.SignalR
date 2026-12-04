@@ -317,11 +317,20 @@ impl AllClientProxy {
 impl ClientProxy for AllClientProxy {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = &self.lifetime_manager;
-        Box::pin(async move { todo!("Wave 2 (server-core): AllClientProxy::send_core") })
+        self.lifetime_manager.send_all(method, args)
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager
+            .send_all_with_cancellation(method, args, cancel)
     }
 }
 
@@ -348,11 +357,25 @@ impl AllClientsExceptProxy {
 impl ClientProxy for AllClientsExceptProxy {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = (&self.lifetime_manager, &self.excluded_connection_ids);
-        Box::pin(async move { todo!("Wave 2 (server-core): AllClientsExceptProxy::send_core") })
+        self.lifetime_manager
+            .send_all_except(method, args, &self.excluded_connection_ids)
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager.send_all_except_with_cancellation(
+            method,
+            args,
+            &self.excluded_connection_ids,
+            cancel,
+        )
     }
 }
 
@@ -376,21 +399,50 @@ impl SingleClientProxyImpl {
 impl ClientProxy for SingleClientProxyImpl {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = (&self.lifetime_manager, &self.connection_id);
-        Box::pin(async move { todo!("Wave 2 (server-core): SingleClientProxyImpl::send_core") })
+        self.lifetime_manager
+            .send_connection(&self.connection_id, method, args)
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager.send_connection_with_cancellation(
+            &self.connection_id,
+            method,
+            args,
+            cancel,
+        )
     }
 }
 
 impl SingleClientProxy for SingleClientProxyImpl {
     fn invoke_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<OwnedPayload, ServerError>> {
-        Box::pin(async move { todo!("Wave 2 (server-core): SingleClientProxyImpl::invoke_core") })
+        self.lifetime_manager
+            .invoke_connection(&self.connection_id, method, args)
+    }
+
+    fn invoke_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<OwnedPayload, ServerError>> {
+        self.lifetime_manager.invoke_connection_with_cancellation(
+            &self.connection_id,
+            method,
+            args,
+            cancel,
+        )
     }
 
     fn as_client_proxy(&self) -> Arc<dyn ClientProxy> {
@@ -418,11 +470,25 @@ impl MultipleClientProxy {
 impl ClientProxy for MultipleClientProxy {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = (&self.lifetime_manager, &self.connection_ids);
-        Box::pin(async move { todo!("Wave 2 (server-core): MultipleClientProxy::send_core") })
+        self.lifetime_manager
+            .send_connections(&self.connection_ids, method, args)
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager.send_connections_with_cancellation(
+            &self.connection_ids,
+            method,
+            args,
+            cancel,
+        )
     }
 }
 
@@ -446,11 +512,21 @@ impl GroupProxy {
 impl ClientProxy for GroupProxy {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = (&self.lifetime_manager, &self.group_name);
-        Box::pin(async move { todo!("Wave 2 (server-core): GroupProxy::send_core") })
+        self.lifetime_manager
+            .send_group(&self.group_name, method, args)
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager
+            .send_group_with_cancellation(&self.group_name, method, args, cancel)
     }
 }
 
@@ -480,15 +556,30 @@ impl GroupExceptProxy {
 impl ClientProxy for GroupExceptProxy {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = (
-            &self.lifetime_manager,
+        self.lifetime_manager.send_group_except(
             &self.group_name,
+            method,
+            args,
             &self.excluded_connection_ids,
-        );
-        Box::pin(async move { todo!("Wave 2 (server-core): GroupExceptProxy::send_core") })
+        )
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager.send_group_except_with_cancellation(
+            &self.group_name,
+            method,
+            args,
+            &self.excluded_connection_ids,
+            cancel,
+        )
     }
 }
 
@@ -512,11 +603,21 @@ impl MultipleGroupProxy {
 impl ClientProxy for MultipleGroupProxy {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = (&self.lifetime_manager, &self.group_names);
-        Box::pin(async move { todo!("Wave 2 (server-core): MultipleGroupProxy::send_core") })
+        self.lifetime_manager
+            .send_groups(&self.group_names, method, args)
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager
+            .send_groups_with_cancellation(&self.group_names, method, args, cancel)
     }
 }
 
@@ -540,11 +641,20 @@ impl UserProxy {
 impl ClientProxy for UserProxy {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = (&self.lifetime_manager, &self.user_id);
-        Box::pin(async move { todo!("Wave 2 (server-core): UserProxy::send_core") })
+        self.lifetime_manager.send_user(&self.user_id, method, args)
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager
+            .send_user_with_cancellation(&self.user_id, method, args, cancel)
     }
 }
 
@@ -568,11 +678,21 @@ impl MultipleUserProxy {
 impl ClientProxy for MultipleUserProxy {
     fn send_core<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        let _ = (&self.lifetime_manager, &self.user_ids);
-        Box::pin(async move { todo!("Wave 2 (server-core): MultipleUserProxy::send_core") })
+        self.lifetime_manager
+            .send_users(&self.user_ids, method, args)
+    }
+
+    fn send_core_with_cancellation<'a>(
+        &'a self,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ServerError>> {
+        self.lifetime_manager
+            .send_users_with_cancellation(&self.user_ids, method, args, cancel)
     }
 }
 

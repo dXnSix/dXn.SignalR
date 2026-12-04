@@ -200,20 +200,24 @@ impl SignalRServerBuilder {
     }
 
     /// Configures global [`HubOptions`] after default setup.
-    pub fn configure_global_options(mut self, _configure: impl FnOnce(&mut HubOptions)) -> Self {
-        let _ = &mut self.global_options;
-        todo!("Wave 2 (server-core): SignalRServerBuilder::configure_global_options")
+    pub fn configure_global_options(mut self, configure: impl FnOnce(&mut HubOptions)) -> Self {
+        configure(&mut self.global_options);
+        self
     }
 
     /// Configures per-hub [`HubOptions`] inheriting defaults from global options without mutating
     /// global options.
     pub fn add_hub_options(
         mut self,
-        _hub_name: impl Into<String>,
-        _configure: impl FnOnce(&mut HubOptions),
+        hub_name: impl Into<String>,
+        configure: impl FnOnce(&mut HubOptions),
     ) -> Self {
-        let _ = &mut self.hub_options;
-        todo!("Wave 2 (server-core): SignalRServerBuilder::add_hub_options")
+        let entry = self
+            .hub_options
+            .entry(hub_name.into())
+            .or_insert_with(|| self.global_options.clone());
+        configure(entry);
+        self
     }
 
     /// Overrides the [`UserIdProvider`].
@@ -240,8 +244,11 @@ impl SignalRServerBuilder {
     }
 
     /// Returns the resolved [`HubOptions`] for `hub_name` (falling back to global options).
-    pub fn options_for_hub(&self, _hub_name: &str) -> HubOptions {
-        todo!("Wave 2 (server-core): SignalRServerBuilder::options_for_hub")
+    pub fn options_for_hub(&self, hub_name: &str) -> HubOptions {
+        self.hub_options
+            .get(hub_name)
+            .cloned()
+            .unwrap_or_else(|| self.global_options.clone())
     }
 
     /// Returns the configured [`UserIdProvider`].

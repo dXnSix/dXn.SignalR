@@ -5,14 +5,18 @@ use std::{
     any::TypeId,
     collections::HashMap,
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
+    task::Poll,
 };
 
 use dxn_signalr_protocol::{BoxFuture, MaybeSend, OwnedPayload};
 use futures_channel::mpsc;
 use futures_core::Stream;
 
-use crate::{error::ServerError, serialized::EncodedArg};
+use crate::{
+    error::{HubException, ServerError},
+    serialized::EncodedArg,
+};
 
 /// Boxed runtime-agnostic server-to-client stream returned by streaming hub methods.
 #[cfg(not(target_arch = "wasm32"))]
@@ -98,35 +102,95 @@ impl StreamTracker {
     /// [`ClientStreamReceiver`] or [`ServerError::DuplicateStreamId`] if `stream_id` is active.
     pub fn add_stream(
         &self,
-        _stream_id: String,
-        _descriptor: StreamItemDescriptor,
+        stream_id: String,
+        descriptor: StreamItemDescriptor,
     ) -> Result<ClientStreamReceiver, ServerError> {
-        let _ = (&self.streams, self.stream_buffer_capacity);
-        todo!("Wave 2 (server-core): StreamTracker::add_stream")
+        let mut guard = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        if guard.contains_key(&stream_id) {
+            return Err(ServerError::DuplicateStreamId(stream_id));
+        }
+        let (tx, rx) = mpsc::channel(self.stream_buffer_capacity);
+        guard.insert(stream_id.clone(), TrackedStream { descriptor, tx });
+        Ok(ClientStreamReceiver::new(stream_id, rx))
     }
 
     /// Pushes an incoming [`OwnedPayload`] item into `stream_id`, respecting backpressure.
     pub fn write_item<'a>(
         &'a self,
-        _stream_id: &'a str,
-        _item: OwnedPayload,
+        stream_id: &'a str,
+        item: OwnedPayload,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async move { todo!("Wave 2 (server-core): StreamTracker::write_item") })
+        Box::pin(async move {
+            let mut tx = {
+                let guard = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+                guard.get(stream_id).map(|t| t.tx.clone())
+            }
+            .ok_or_else(|| {
+                ServerError::InvalidOperation(format!("Unknown upload stream ID '{stream_id}'."))
+            })?;
+            let mut pending_item = Some(Ok(item));
+            futures_util::future::poll_fn(|cx| match tx.poll_ready(cx) {
+                Poll::Ready(Ok(())) => {
+                    if let Some(val) = pending_item.take() {
+                        Poll::Ready(
+                            tx.start_send(val)
+                                .map_err(|e| ServerError::Io(e.to_string())),
+                        )
+                    } else {
+                        Poll::Ready(Ok(()))
+                    }
+                }
+                Poll::Ready(Err(_)) => Poll::Ready(Ok(())),
+                Poll::Pending => Poll::Pending,
+            })
+            .await
+        })
     }
 
     /// Completes (and removes) `stream_id`, optionally terminating it with a client error.
-    pub fn complete(&self, _stream_id: &str, _error: Option<String>) -> Result<(), ServerError> {
-        todo!("Wave 2 (server-core): StreamTracker::complete")
+    pub fn complete(&self, stream_id: &str, error: Option<String>) -> Result<(), ServerError> {
+        let tracked = self
+            .streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(stream_id);
+        let Some(mut tracked) = tracked else {
+            return Err(ServerError::InvalidOperation(format!(
+                "Unknown upload stream ID '{stream_id}'."
+            )));
+        };
+        if let Some(err) = error {
+            let _ = tracked
+                .tx
+                .try_send(Err(ServerError::Hub(HubException::new(err))));
+        }
+        tracked.tx.close_channel();
+        Ok(())
     }
 
     /// Completes all active streams (e.g. on connection close or hub method completion).
-    pub fn complete_all(&self, _error: Option<String>) {
-        todo!("Wave 2 (server-core): StreamTracker::complete_all")
+    pub fn complete_all(&self, error: Option<String>) {
+        let drained: Vec<TrackedStream> = {
+            let mut guard = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.drain().map(|(_, v)| v).collect()
+        };
+        for mut tracked in drained {
+            if let Some(ref err) = error {
+                let _ = tracked
+                    .tx
+                    .try_send(Err(ServerError::Hub(HubException::new(err.clone()))));
+            }
+            tracked.tx.close_channel();
+        }
     }
 
     /// Returns the [`StreamItemDescriptor`] for an active `stream_id`, if present.
-    pub fn get_item_descriptor(&self, _stream_id: &str) -> Option<StreamItemDescriptor> {
-        todo!("Wave 2 (server-core): StreamTracker::get_item_descriptor")
+    pub fn get_item_descriptor(&self, stream_id: &str) -> Option<StreamItemDescriptor> {
+        self.streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(stream_id)
+            .map(|t| t.descriptor.clone())
     }
 
     /// Returns the number of currently active upload streams.

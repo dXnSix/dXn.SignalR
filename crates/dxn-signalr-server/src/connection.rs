@@ -10,12 +10,12 @@ use std::{
     },
 };
 
-use dxn_signalr_protocol::{BoxFuture, MaybeSendSync};
+use dxn_signalr_protocol::{BoxFuture, MaybeSend, MaybeSendSync, TransferFormat};
 
 use crate::{
     auth::{AuthenticationRefreshCallback, AuthenticationRefreshedCallback, ClaimsPrincipal},
     error::ServerError,
-    machine::{ConnectionSnapshot, FrameSink},
+    machine::{ConnectionSnapshot, FrameSink, RawFrame},
     options::HubConnectionContextOptions,
     serialized::{HubProtocol, SerializedHubMessage, ServerHubMessage},
 };
@@ -26,10 +26,15 @@ pub struct CancellationToken {
     inner: Arc<CancellationInner>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+type CancelCallback = Box<dyn FnOnce() + Send>;
+#[cfg(target_arch = "wasm32")]
+type CancelCallback = Box<dyn FnOnce()>;
+
 #[derive(Default)]
 struct CancellationInner {
     cancelled: AtomicBool,
-    callbacks: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    callbacks: Mutex<Vec<CancelCallback>>,
 }
 
 impl std::fmt::Debug for CancellationInner {
@@ -52,7 +57,7 @@ impl CancellationToken {
     }
 
     /// Registers a callback invoked immediately if already cancelled, or upon cancellation.
-    pub fn register<F: FnOnce() + Send + 'static>(&self, callback: F) {
+    pub fn register<F: FnOnce() + MaybeSend + 'static>(&self, callback: F) {
         if self.is_cancelled() {
             callback();
             return;
@@ -299,6 +304,13 @@ impl HubConnectionContext {
         }
     }
 
+    /// Replaces the connection's [`FeatureCollection`] (e.g. sharing transport features from
+    /// [`crate::TransportConnectionContext`]).
+    pub fn with_features(mut self, features: Arc<FeatureCollection>) -> Self {
+        self.features = features;
+        self
+    }
+
     /// Returns the connection identifier.
     pub fn connection_id(&self) -> &str {
         &self.connection_id
@@ -394,21 +406,49 @@ impl HubConnectionContext {
     /// Writes a [`ServerHubMessage`] using the connection's negotiated protocol.
     pub fn write_message<'a>(
         &'a self,
-        _message: &'a ServerHubMessage,
-        _cancel: &'a CancellationToken,
+        message: &'a ServerHubMessage,
+        cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async move { todo!("Wave 2 (server-core): HubConnectionContext::write_message") })
+        Box::pin(async move {
+            if cancel.is_cancelled() {
+                return Err(ServerError::Cancelled);
+            }
+            let protocol = self.protocol().ok_or_else(|| {
+                ServerError::InvalidOperation(
+                    "No hub protocol negotiated for this connection.".to_string(),
+                )
+            })?;
+            let bytes = protocol.get_message_bytes(message)?;
+            let frame = bytes_to_raw_frame(bytes.to_vec(), protocol.transfer_format())?;
+            if cancel.is_cancelled() {
+                return Err(ServerError::Cancelled);
+            }
+            self.sink.send_frame(frame).await
+        })
     }
 
     /// Writes a cached [`SerializedHubMessage`] using the connection's negotiated protocol.
     pub fn write_serialized<'a>(
         &'a self,
-        _message: &'a SerializedHubMessage,
-        _cancel: &'a CancellationToken,
+        message: &'a SerializedHubMessage,
+        cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(
-            async move { todo!("Wave 2 (server-core): HubConnectionContext::write_serialized") },
-        )
+        Box::pin(async move {
+            if cancel.is_cancelled() {
+                return Err(ServerError::Cancelled);
+            }
+            let protocol = self.protocol().ok_or_else(|| {
+                ServerError::InvalidOperation(
+                    "No hub protocol negotiated for this connection.".to_string(),
+                )
+            })?;
+            let bytes = message.get_serialized_message(protocol.as_ref())?;
+            let frame = bytes_to_raw_frame(bytes.to_vec(), protocol.transfer_format())?;
+            if cancel.is_cancelled() {
+                return Err(ServerError::Cancelled);
+            }
+            self.sink.send_frame(frame).await
+        })
     }
 
     /// Exports the current connection state as a serializable [`ConnectionSnapshot`].
@@ -439,24 +479,38 @@ impl HubConnectionStore {
     }
 
     /// Adds a connection to the store.
-    pub fn add(&self, _connection: Arc<HubConnectionContext>) {
-        let _ = &self.connections;
-        todo!("Wave 2 (server-core): HubConnectionStore::add")
+    pub fn add(&self, connection: Arc<HubConnectionContext>) {
+        let mut guard = self
+            .connections
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.insert(connection.connection_id().to_string(), connection);
     }
 
     /// Removes a connection from the store.
-    pub fn remove(&self, _connection_id: &str) -> Option<Arc<HubConnectionContext>> {
-        todo!("Wave 2 (server-core): HubConnectionStore::remove")
+    pub fn remove(&self, connection_id: &str) -> Option<Arc<HubConnectionContext>> {
+        let mut guard = self
+            .connections
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.remove(connection_id)
     }
 
     /// Looks up a connection by ID.
-    pub fn get(&self, _connection_id: &str) -> Option<Arc<HubConnectionContext>> {
-        todo!("Wave 2 (server-core): HubConnectionStore::get")
+    pub fn get(&self, connection_id: &str) -> Option<Arc<HubConnectionContext>> {
+        self.connections
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(connection_id)
+            .cloned()
     }
 
     /// Returns the number of active connections.
     pub fn len(&self) -> usize {
-        todo!("Wave 2 (server-core): HubConnectionStore::len")
+        self.connections
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     /// Returns `true` if no connections are registered.
@@ -466,7 +520,12 @@ impl HubConnectionStore {
 
     /// Returns a snapshot vector of all active connections.
     pub fn all(&self) -> Vec<Arc<HubConnectionContext>> {
-        todo!("Wave 2 (server-core): HubConnectionStore::all")
+        self.connections
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
     }
 }
 
@@ -483,34 +542,75 @@ impl HubGroupList {
     }
 
     /// Adds `connection` to `group_name`, creating the group if needed.
-    pub fn add(&self, _connection: Arc<HubConnectionContext>, _group_name: &str) {
-        let _ = &self.groups;
-        todo!("Wave 2 (server-core): HubGroupList::add")
+    pub fn add(&self, connection: Arc<HubConnectionContext>, group_name: &str) {
+        let mut guard = self
+            .groups
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .entry(group_name.to_string())
+            .or_default()
+            .insert(connection.connection_id().to_string(), connection);
     }
 
     /// Removes `connection_id` from `group_name`, deleting the group when its last member leaves.
-    pub fn remove(&self, _connection_id: &str, _group_name: &str) {
-        todo!("Wave 2 (server-core): HubGroupList::remove")
+    pub fn remove(&self, connection_id: &str, group_name: &str) {
+        let mut guard = self
+            .groups
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(members) = guard.get_mut(group_name) {
+            members.remove(connection_id);
+            if members.is_empty() {
+                guard.remove(group_name);
+            }
+        }
     }
 
     /// Removes `connection_id` from every group it belongs to.
-    pub fn remove_disconnected_connection(&self, _connection_id: &str) {
-        todo!("Wave 2 (server-core): HubGroupList::remove_disconnected_connection")
+    pub fn remove_disconnected_connection(&self, connection_id: &str) {
+        let mut guard = self
+            .groups
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.retain(|_, members| {
+            members.remove(connection_id);
+            !members.is_empty()
+        });
     }
 
     /// Returns the connections currently in `group_name`, or `None` if the group does not exist.
-    pub fn get(&self, _group_name: &str) -> Option<HashMap<String, Arc<HubConnectionContext>>> {
-        todo!("Wave 2 (server-core): HubGroupList::get")
+    pub fn get(&self, group_name: &str) -> Option<HashMap<String, Arc<HubConnectionContext>>> {
+        self.groups
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(group_name)
+            .cloned()
     }
 
     /// Returns the number of non-empty groups.
     pub fn len(&self) -> usize {
-        todo!("Wave 2 (server-core): HubGroupList::len")
+        self.groups
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     /// Returns `true` if no groups exist.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+pub(crate) fn bytes_to_raw_frame(
+    bytes: Vec<u8>,
+    transfer_format: TransferFormat,
+) -> Result<RawFrame, ServerError> {
+    match transfer_format {
+        TransferFormat::Text => String::from_utf8(bytes)
+            .map(RawFrame::Text)
+            .map_err(|e| ServerError::Internal(format!("protocol emitted non-UTF8 text: {e}"))),
+        TransferFormat::Binary => Ok(RawFrame::Binary(bytes)),
     }
 }
 

@@ -6,23 +6,28 @@
 //! same 35 upstream specification tests!
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, HashSet, VecDeque},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
     },
 };
 
 use dxn_signalr_protocol::{BoxFuture, MaybeSendSync, OwnedCompletionOutcome, OwnedPayload};
+use futures_channel::oneshot;
 
 use crate::{
+    client_results::ClientResultsManager,
     clients::ReturnTypeDescriptor,
-    connection::{CancellationTokenSource, HubConnectionContext},
-    error::ServerError,
+    connection::{
+        CancellationToken, CancellationTokenSource, HubConnectionContext, HubConnectionStore,
+        HubGroupList,
+    },
+    error::{HubException, ServerError},
     lifetime::HubLifetimeManager,
     machine::{FrameSink, RawFrame},
     options::HubConnectionContextOptions,
-    serialized::{EncodedArg, JsonHubProtocol},
+    serialized::{EncodedArg, JsonHubProtocol, SerializedHubMessage, ServerHubMessage},
 };
 
 /// In-memory [`FrameSink`] capturing every frame written to a simulated client.
@@ -1073,143 +1078,560 @@ pub async fn run_scaleout_lifetime_manager_spec<H: ScaleoutHarness>(harness: &H)
     scaleout_23_client_return_wrong_type_errors(harness).await;
 }
 
-/// Stub in-memory multi-server backplane harness for running the 23 scaleout spec tests in
-/// `dxn-signalr-server` (completed in Wave 2).
+/// In-memory multi-server backplane harness executing all 23 upstream
+/// `ScaleoutHubLifetimeManagerTests` in `dxn-signalr-server`.
 #[derive(Default)]
 pub struct InMemoryScaleoutHarness;
 
-/// Shared in-memory backplane instance.
+struct PendingCrossServerResult {
+    target_conn_id: String,
+    return_type: ReturnTypeDescriptor,
+    tx: oneshot::Sender<Result<OwnedPayload, ServerError>>,
+}
+
+struct InMemoryServerNode {
+    server_id: String,
+    connections: HubConnectionStore,
+    groups: HubGroupList,
+    local_results: ClientResultsManager,
+    next_invocation_id: AtomicU64,
+}
+
+impl InMemoryServerNode {
+    fn new(server_id: String) -> Self {
+        Self {
+            server_id,
+            connections: HubConnectionStore::new(),
+            groups: HubGroupList::new(),
+            local_results: ClientResultsManager::new(),
+            next_invocation_id: AtomicU64::new(1),
+        }
+    }
+
+    fn next_inv_id(&self) -> String {
+        format!(
+            "{}-{}",
+            self.server_id,
+            self.next_invocation_id.fetch_add(1, Ordering::SeqCst)
+        )
+    }
+}
+
 #[derive(Default)]
-pub struct InMemoryBackplane;
+struct InMemoryBackplaneState {
+    published_messages: usize,
+    next_server_id: u64,
+    servers: Vec<Arc<InMemoryServerNode>>,
+    cross_server_results: HashMap<String, PendingCrossServerResult>,
+}
+
+/// Shared in-memory backplane instance routing broadcasts, group operations, and cross-server
+/// client results across simulated server nodes.
+#[derive(Default, Clone)]
+pub struct InMemoryBackplane {
+    state: Arc<Mutex<InMemoryBackplaneState>>,
+}
+
+impl InMemoryBackplane {
+    /// Returns the number of messages published across the backplane.
+    pub fn published_messages(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .published_messages
+    }
+
+    fn register_server(&self) -> Arc<InMemoryServerNode> {
+        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.next_server_id += 1;
+        let node = Arc::new(InMemoryServerNode::new(format!(
+            "srv-{}",
+            guard.next_server_id
+        )));
+        guard.servers.push(node.clone());
+        node
+    }
+
+    fn record_publish(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .published_messages += 1;
+    }
+
+    fn all_servers(&self) -> Vec<Arc<InMemoryServerNode>> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .servers
+            .clone()
+    }
+
+    fn abort_cross_server_results(&self, conn_id: &str) {
+        let to_abort: Vec<PendingCrossServerResult> = {
+            let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let matching: Vec<String> = guard
+                .cross_server_results
+                .iter()
+                .filter(|(_, p)| p.target_conn_id == conn_id)
+                .map(|(k, _)| k.clone())
+                .collect();
+            matching
+                .into_iter()
+                .filter_map(|k| guard.cross_server_results.remove(&k))
+                .collect()
+        };
+        for pending in to_abort {
+            let _ = pending
+                .tx
+                .send(Err(ServerError::ConnectionClosed(conn_id.to_string())));
+        }
+    }
+}
 
 /// Per-server lifetime manager attached to [`InMemoryBackplane`].
-pub struct InMemoryScaleoutManager;
+pub struct InMemoryScaleoutManager {
+    backplane: InMemoryBackplane,
+    node: Arc<InMemoryServerNode>,
+}
+
+async fn scaleout_broadcast(
+    connections: Vec<Arc<HubConnectionContext>>,
+    method: &str,
+    args: &[EncodedArg],
+) {
+    if connections.is_empty() {
+        return;
+    }
+    let serialized = SerializedHubMessage::from_message(ServerHubMessage::Invocation {
+        invocation_id: None,
+        target: method.to_string(),
+        arguments: args.to_vec(),
+    });
+    for conn in connections {
+        let _ = conn
+            .write_serialized(&serialized, &CancellationToken::none())
+            .await;
+    }
+}
 
 impl HubLifetimeManager for InMemoryScaleoutManager {
     fn on_connected<'a>(
         &'a self,
-        _conn: Arc<HubConnectionContext>,
+        conn: Arc<HubConnectionContext>,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::on_connected") })
+        Box::pin(async move {
+            self.node.connections.add(conn);
+            Ok(())
+        })
     }
+
     fn on_disconnected<'a>(
         &'a self,
-        _conn: Arc<HubConnectionContext>,
+        conn: Arc<HubConnectionContext>,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::on_disconnected") })
+        Box::pin(async move {
+            let cid = conn.connection_id();
+            self.node.connections.remove(cid);
+            self.node.groups.remove_disconnected_connection(cid);
+            self.node.local_results.abort_connection(cid);
+            self.backplane.abort_cross_server_results(cid);
+            Ok(())
+        })
     }
+
     fn send_all<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_all") })
+        Box::pin(async move {
+            self.backplane.record_publish();
+            let mut conns = Vec::new();
+            for srv in self.backplane.all_servers() {
+                conns.extend(srv.connections.all());
+            }
+            scaleout_broadcast(conns, method, args).await;
+            Ok(())
+        })
     }
+
     fn send_all_except<'a>(
         &'a self,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
-        _excluded: &'a [String],
+        method: &'a str,
+        args: &'a [EncodedArg],
+        excluded: &'a [String],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_all_except") })
+        Box::pin(async move {
+            self.backplane.record_publish();
+            let excl: HashSet<&str> = excluded.iter().map(String::as_str).collect();
+            let mut conns = Vec::new();
+            for srv in self.backplane.all_servers() {
+                conns.extend(
+                    srv.connections
+                        .all()
+                        .into_iter()
+                        .filter(|c| !excl.contains(c.connection_id())),
+                );
+            }
+            scaleout_broadcast(conns, method, args).await;
+            Ok(())
+        })
     }
+
     fn send_connection<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        conn_id: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_connection") })
+        Box::pin(async move {
+            // Fast path: local connection bypasses backplane publish (Scaleout spec 12/23).
+            if let Some(local) = self.node.connections.get(conn_id) {
+                let msg = ServerHubMessage::Invocation {
+                    invocation_id: None,
+                    target: method.to_string(),
+                    arguments: args.to_vec(),
+                };
+                let _ = local.write_message(&msg, &CancellationToken::none()).await;
+                return Ok(());
+            }
+            self.backplane.record_publish();
+            for srv in self.backplane.all_servers() {
+                if let Some(remote) = srv.connections.get(conn_id) {
+                    let msg = ServerHubMessage::Invocation {
+                        invocation_id: None,
+                        target: method.to_string(),
+                        arguments: args.to_vec(),
+                    };
+                    let _ = remote.write_message(&msg, &CancellationToken::none()).await;
+                    break;
+                }
+            }
+            Ok(())
+        })
     }
+
     fn send_connections<'a>(
         &'a self,
-        _conn_ids: &'a [String],
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        conn_ids: &'a [String],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_connections") })
+        Box::pin(async move {
+            self.backplane.record_publish();
+            let mut seen = HashSet::new();
+            let mut conns = Vec::new();
+            let servers = self.backplane.all_servers();
+            for cid in conn_ids {
+                if seen.insert(cid.as_str()) {
+                    for srv in &servers {
+                        if let Some(c) = srv.connections.get(cid) {
+                            conns.push(c);
+                            break;
+                        }
+                    }
+                }
+            }
+            scaleout_broadcast(conns, method, args).await;
+            Ok(())
+        })
     }
+
     fn send_group<'a>(
         &'a self,
-        _group: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        group: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_group") })
+        Box::pin(async move {
+            self.backplane.record_publish();
+            let mut conns = Vec::new();
+            for srv in self.backplane.all_servers() {
+                if let Some(members) = srv.groups.get(group) {
+                    conns.extend(members.into_values());
+                }
+            }
+            scaleout_broadcast(conns, method, args).await;
+            Ok(())
+        })
     }
+
     fn send_group_except<'a>(
         &'a self,
-        _group: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
-        _excluded: &'a [String],
+        group: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
+        excluded: &'a [String],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async {
-            todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_group_except")
+        Box::pin(async move {
+            self.backplane.record_publish();
+            let excl: HashSet<&str> = excluded.iter().map(String::as_str).collect();
+            let mut conns = Vec::new();
+            for srv in self.backplane.all_servers() {
+                if let Some(members) = srv.groups.get(group) {
+                    conns.extend(
+                        members
+                            .into_iter()
+                            .filter(|(id, _)| !excl.contains(id.as_str()))
+                            .map(|(_, c)| c),
+                    );
+                }
+            }
+            scaleout_broadcast(conns, method, args).await;
+            Ok(())
         })
     }
+
     fn send_groups<'a>(
         &'a self,
-        _groups: &'a [String],
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        groups: &'a [String],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_groups") })
+        Box::pin(async move {
+            self.backplane.record_publish();
+            let mut conns = Vec::new();
+            for srv in self.backplane.all_servers() {
+                for g in groups {
+                    if let Some(members) = srv.groups.get(g) {
+                        conns.extend(members.into_values());
+                    }
+                }
+            }
+            scaleout_broadcast(conns, method, args).await;
+            Ok(())
+        })
     }
+
     fn send_user<'a>(
         &'a self,
-        _user_id: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        user_id: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_user") })
+        Box::pin(async move {
+            self.backplane.record_publish();
+            let mut conns = Vec::new();
+            for srv in self.backplane.all_servers() {
+                conns.extend(
+                    srv.connections
+                        .all()
+                        .into_iter()
+                        .filter(|c| c.user_identifier().as_deref() == Some(user_id)),
+                );
+            }
+            scaleout_broadcast(conns, method, args).await;
+            Ok(())
+        })
     }
+
     fn send_users<'a>(
         &'a self,
-        _user_ids: &'a [String],
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        user_ids: &'a [String],
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::send_users") })
+        Box::pin(async move {
+            self.backplane.record_publish();
+            let users: HashSet<&str> = user_ids.iter().map(String::as_str).collect();
+            let mut conns = Vec::new();
+            for srv in self.backplane.all_servers() {
+                conns.extend(srv.connections.all().into_iter().filter(|c| {
+                    c.user_identifier()
+                        .as_deref()
+                        .is_some_and(|u| users.contains(u))
+                }));
+            }
+            scaleout_broadcast(conns, method, args).await;
+            Ok(())
+        })
     }
+
     fn add_to_group<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _group: &'a str,
+        conn_id: &'a str,
+        group: &'a str,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async { todo!("Wave 2 (server-core): InMemoryScaleoutManager::add_to_group") })
+        Box::pin(async move {
+            if let Some(local) = self.node.connections.get(conn_id) {
+                self.node.groups.add(local, group);
+                return Ok(());
+            }
+            self.backplane.record_publish();
+            for srv in self.backplane.all_servers() {
+                if let Some(remote) = srv.connections.get(conn_id) {
+                    srv.groups.add(remote, group);
+                    break;
+                }
+            }
+            Ok(())
+        })
     }
+
     fn remove_from_group<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _group: &'a str,
+        conn_id: &'a str,
+        group: &'a str,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async {
-            todo!("Wave 2 (server-core): InMemoryScaleoutManager::remove_from_group")
+        Box::pin(async move {
+            if self.node.connections.get(conn_id).is_some() {
+                self.node.groups.remove(conn_id, group);
+                return Ok(());
+            }
+            self.backplane.record_publish();
+            for srv in self.backplane.all_servers() {
+                if srv.connections.get(conn_id).is_some() {
+                    srv.groups.remove(conn_id, group);
+                    break;
+                }
+            }
+            Ok(())
         })
     }
+
     fn invoke_connection<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _method: &'a str,
-        _args: &'a [EncodedArg],
+        conn_id: &'a str,
+        method: &'a str,
+        args: &'a [EncodedArg],
     ) -> BoxFuture<'a, Result<OwnedPayload, ServerError>> {
-        Box::pin(async {
-            todo!("Wave 2 (server-core): InMemoryScaleoutManager::invoke_connection")
+        Box::pin(async move {
+            let invocation_id = self.node.next_inv_id();
+            if let Some(local) = self.node.connections.get(conn_id) {
+                let rx = self.node.local_results.add_invocation(
+                    conn_id.to_string(),
+                    invocation_id.clone(),
+                    ReturnTypeDescriptor::of::<OwnedPayload>(),
+                    &CancellationToken::none(),
+                );
+                let msg = ServerHubMessage::Invocation {
+                    invocation_id: Some(invocation_id.clone()),
+                    target: method.to_string(),
+                    arguments: args.to_vec(),
+                };
+                if let Err(err) = local.write_message(&msg, &CancellationToken::none()).await {
+                    self.node.local_results.remove_invocation(&invocation_id);
+                    return Err(err);
+                }
+                return match rx.await {
+                    Ok(res) => res,
+                    Err(_) => Err(ServerError::ConnectionClosed(conn_id.to_string())),
+                };
+            }
+
+            self.backplane.record_publish();
+            let remote = self
+                .backplane
+                .all_servers()
+                .into_iter()
+                .find_map(|srv| srv.connections.get(conn_id));
+            let Some(remote) = remote else {
+                return Err(ServerError::Io(format!(
+                    "Connection '{conn_id}' does not exist."
+                )));
+            };
+
+            let (tx, rx) = oneshot::channel();
+            {
+                let mut guard = self
+                    .backplane
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                guard.cross_server_results.insert(
+                    invocation_id.clone(),
+                    PendingCrossServerResult {
+                        target_conn_id: conn_id.to_string(),
+                        return_type: ReturnTypeDescriptor::of::<OwnedPayload>(),
+                        tx,
+                    },
+                );
+            }
+            let msg = ServerHubMessage::Invocation {
+                invocation_id: Some(invocation_id.clone()),
+                target: method.to_string(),
+                arguments: args.to_vec(),
+            };
+            if let Err(err) = remote.write_message(&msg, &CancellationToken::none()).await {
+                self.backplane
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .cross_server_results
+                    .remove(&invocation_id);
+                return Err(err);
+            }
+            match rx.await {
+                Ok(res) => res,
+                Err(_) => Err(ServerError::ConnectionClosed(conn_id.to_string())),
+            }
         })
     }
+
     fn set_connection_result<'a>(
         &'a self,
-        _conn_id: &'a str,
-        _invocation_id: &'a str,
-        _outcome: OwnedCompletionOutcome,
+        conn_id: &'a str,
+        invocation_id: &'a str,
+        outcome: OwnedCompletionOutcome,
     ) -> BoxFuture<'a, Result<(), ServerError>> {
-        Box::pin(async {
-            todo!("Wave 2 (server-core): InMemoryScaleoutManager::set_connection_result")
+        Box::pin(async move {
+            if self
+                .node
+                .local_results
+                .try_get_return_type(invocation_id)
+                .is_some()
+            {
+                return self.node.local_results.try_complete_result(
+                    conn_id,
+                    invocation_id,
+                    outcome,
+                );
+            }
+            let pending = {
+                let mut guard = self
+                    .backplane
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                if let Some(existing) = guard.cross_server_results.get(invocation_id) {
+                    if existing.target_conn_id != conn_id {
+                        return Err(ServerError::InvalidOperation(format!(
+                            "Connection ID '{conn_id}' is not valid for invocation ID '{invocation_id}'."
+                        )));
+                    }
+                }
+                guard.cross_server_results.remove(invocation_id)
+            };
+            if let Some(entry) = pending {
+                let result = match outcome {
+                    OwnedCompletionOutcome::Result(payload) => Ok(payload),
+                    OwnedCompletionOutcome::Void => {
+                        serde_json::value::to_raw_value(&serde_json::Value::Null)
+                            .map(OwnedPayload::Json)
+                            .map_err(|e| ServerError::Internal(e.to_string()))
+                    }
+                    OwnedCompletionOutcome::Error(msg) => {
+                        Err(ServerError::Hub(HubException::new(msg)))
+                    }
+                };
+                let _ = entry.tx.send(result);
+            }
+            Ok(())
         })
     }
-    fn try_get_return_type(&self, _invocation_id: &str) -> Option<ReturnTypeDescriptor> {
-        todo!("Wave 2 (server-core): InMemoryScaleoutManager::try_get_return_type")
+
+    fn try_get_return_type(&self, invocation_id: &str) -> Option<ReturnTypeDescriptor> {
+        if let Some(rt) = self.node.local_results.try_get_return_type(invocation_id) {
+            return Some(rt);
+        }
+        self.backplane
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .cross_server_results
+            .get(invocation_id)
+            .map(|p| p.return_type.clone())
     }
 }
 
@@ -1218,11 +1640,19 @@ impl ScaleoutHarness for InMemoryScaleoutHarness {
     type Manager = InMemoryScaleoutManager;
 
     fn create_backplane(&self) -> Self::Backplane {
-        InMemoryBackplane
+        InMemoryBackplane::default()
     }
 
-    fn create_manager(&self, _backplane: &Self::Backplane) -> Self::Manager {
-        InMemoryScaleoutManager
+    fn create_manager(&self, backplane: &Self::Backplane) -> Self::Manager {
+        let node = backplane.register_server();
+        InMemoryScaleoutManager {
+            backplane: backplane.clone(),
+            node,
+        }
+    }
+
+    fn published_backplane_messages(&self, backplane: &Self::Backplane) -> Option<usize> {
+        Some(backplane.published_messages())
     }
 }
 

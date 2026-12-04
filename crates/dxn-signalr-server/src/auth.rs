@@ -234,8 +234,11 @@ pub trait UserIdProvider: MaybeSendSync {
 pub struct DefaultUserIdProvider;
 
 impl UserIdProvider for DefaultUserIdProvider {
-    fn get_user_id(&self, _connection: &HubConnectionContext) -> Option<String> {
-        todo!("Wave 2 (server-core): DefaultUserIdProvider::get_user_id")
+    fn get_user_id(&self, connection: &HubConnectionContext) -> Option<String> {
+        connection
+            .user()
+            .find_first(CLAIM_NAME_IDENTIFIER)
+            .map(|c| c.value.clone())
     }
 }
 
@@ -437,13 +440,34 @@ pub struct DefaultHubAuthorizationService;
 impl HubAuthorizationService for DefaultHubAuthorizationService {
     fn authorize<'a>(
         &'a self,
-        _user: &'a ClaimsPrincipal,
-        _resource: Option<&'a HubInvocationResource>,
-        _policy: &'a AuthorizePolicy,
+        user: &'a ClaimsPrincipal,
+        resource: Option<&'a HubInvocationResource>,
+        policy: &'a AuthorizePolicy,
     ) -> BoxFuture<'a, Result<bool, ServerError>> {
-        Box::pin(
-            async move { todo!("Wave 2 (server-core): DefaultHubAuthorizationService::authorize") },
-        )
+        Box::pin(async move {
+            if !policy.authentication_schemes.is_empty() {
+                let matches_scheme = policy.authentication_schemes.iter().any(|scheme| {
+                    user.authentication_scheme
+                        .as_deref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+                        || user.identities.iter().any(|id| {
+                            id.authentication_type
+                                .as_deref()
+                                .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+                        })
+                });
+                if !matches_scheme {
+                    return Err(ServerError::InvalidOperation(
+                        "AuthenticationSchemes cannot be used for hub method authorization when the scheme does not match the connection authentication scheme."
+                            .to_string(),
+                    ));
+                }
+            }
+            Ok(policy
+                .requirements
+                .iter()
+                .all(|req| req.is_satisfied(user, resource)))
+        })
     }
 }
 

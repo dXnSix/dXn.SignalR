@@ -3,8 +3,9 @@
 
 use std::{
     any::{Any, TypeId},
-    collections::HashMap,
-    sync::{Arc, RwLock},
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, PoisonError, RwLock},
+    task::{Context, Waker},
 };
 
 use dxn_signalr_protocol::{BoxFuture, MaybeSend, MaybeSendSync};
@@ -19,12 +20,17 @@ use crate::{
     streaming::{ClientStreamReceiver, ServerStream},
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+type AnyService = Box<dyn Any + Send + Sync>;
+#[cfg(target_arch = "wasm32")]
+type AnyService = Box<dyn Any>;
+
 /// Runtime-agnostic dependency-injection container supporting typed and keyed services
 /// (enabling 1:1 parity for ASP.NET Core's DI / `[FromKeyedServices]` hub parameter tests).
 #[derive(Default)]
 pub struct ServiceProvider {
-    typed: RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
-    keyed: RwLock<HashMap<(TypeId, String), Arc<dyn Any + Send + Sync>>>,
+    typed: RwLock<HashMap<TypeId, AnyService>>,
+    keyed: RwLock<HashMap<(TypeId, String), AnyService>>,
 }
 
 impl std::fmt::Debug for ServiceProvider {
@@ -40,42 +46,40 @@ impl ServiceProvider {
     }
 
     /// Registers a singleton service instance of type `T`.
-    pub fn register<T: Send + Sync + 'static>(&self, service: T) {
-        if let Ok(mut guard) = self.typed.write() {
-            guard.insert(TypeId::of::<T>(), Arc::new(service));
-        }
+    pub fn register<T: MaybeSendSync + 'static>(&self, service: T) {
+        self.register_arc(Arc::new(service));
     }
 
     /// Registers an already-`Arc`-wrapped singleton service instance of type `T`.
-    pub fn register_arc<T: Send + Sync + 'static>(&self, service: Arc<T>) {
+    pub fn register_arc<T: MaybeSendSync + 'static>(&self, service: Arc<T>) {
         if let Ok(mut guard) = self.typed.write() {
-            guard.insert(TypeId::of::<T>(), service);
+            guard.insert(TypeId::of::<T>(), Box::new(service));
         }
     }
 
     /// Registers a keyed singleton service instance (`[FromKeyedServices("key")]`).
-    pub fn register_keyed<T: Send + Sync + 'static>(&self, key: impl Into<String>, service: T) {
+    pub fn register_keyed<T: MaybeSendSync + 'static>(&self, key: impl Into<String>, service: T) {
         if let Ok(mut guard) = self.keyed.write() {
-            guard.insert((TypeId::of::<T>(), key.into()), Arc::new(service));
+            guard.insert((TypeId::of::<T>(), key.into()), Box::new(Arc::new(service)));
         }
     }
 
     /// Resolves a registered service of type `T`.
-    pub fn get<T: Send + Sync + 'static>(&self) -> Option<Arc<T>> {
-        self.typed
-            .read()
-            .ok()
-            .and_then(|guard| guard.get(&TypeId::of::<T>()).cloned())
-            .and_then(|any| any.downcast::<T>().ok())
+    pub fn get<T: MaybeSendSync + 'static>(&self) -> Option<Arc<T>> {
+        self.typed.read().ok().and_then(|guard| {
+            guard
+                .get(&TypeId::of::<T>())
+                .and_then(|any| any.downcast_ref::<Arc<T>>().cloned())
+        })
     }
 
     /// Resolves a keyed service of type `T`.
-    pub fn get_keyed<T: Send + Sync + 'static>(&self, key: &str) -> Option<Arc<T>> {
-        self.keyed
-            .read()
-            .ok()
-            .and_then(|guard| guard.get(&(TypeId::of::<T>(), key.to_string())).cloned())
-            .and_then(|any| any.downcast::<T>().ok())
+    pub fn get_keyed<T: MaybeSendSync + 'static>(&self, key: &str) -> Option<Arc<T>> {
+        self.keyed.read().ok().and_then(|guard| {
+            guard
+                .get(&(TypeId::of::<T>(), key.to_string()))
+                .and_then(|any| any.downcast_ref::<Arc<T>>().cloned())
+        })
     }
 }
 
@@ -146,6 +150,7 @@ pub trait HubActivator<H: Hub>: MaybeSendSync {
 /// a factory closure otherwise (matching `DefaultHubActivator<THub>`).
 pub struct DefaultHubActivator<H: Hub> {
     factory: Arc<dyn Fn() -> H + Send + Sync>,
+    owned: Mutex<HashSet<usize>>,
 }
 
 impl<H: Hub + Default> Default for DefaultHubActivator<H> {
@@ -159,18 +164,42 @@ impl<H: Hub> DefaultHubActivator<H> {
     pub fn new(factory: impl Fn() -> H + Send + Sync + 'static) -> Self {
         Self {
             factory: Arc::new(factory),
+            owned: Mutex::new(HashSet::new()),
         }
     }
 }
 
 impl<H: Hub> HubActivator<H> for DefaultHubActivator<H> {
-    fn create(&self, _services: &ServiceProvider) -> Result<Arc<H>, ServerError> {
-        let _ = &self.factory;
-        todo!("Wave 2 (server-core): DefaultHubActivator::create")
+    fn create(&self, services: &ServiceProvider) -> Result<Arc<H>, ServerError> {
+        if let Some(hub) = services.get::<H>() {
+            return Ok(hub);
+        }
+        let hub = Arc::new((self.factory)());
+        let ptr = Arc::as_ptr(&hub) as usize;
+        self.owned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(ptr);
+        Ok(hub)
     }
 
-    fn release(&self, _hub: Option<Arc<H>>) -> Result<(), ServerError> {
-        todo!("Wave 2 (server-core): DefaultHubActivator::release")
+    fn release(&self, hub: Option<Arc<H>>) -> Result<(), ServerError> {
+        let Some(hub) = hub else {
+            return Err(ServerError::ArgumentNull("hub"));
+        };
+        let ptr = Arc::as_ptr(&hub) as usize;
+        let is_owned = self
+            .owned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&ptr);
+        if is_owned {
+            let mut fut = hub.dispose();
+            let waker = Waker::noop();
+            let mut cx = Context::from_waker(waker);
+            let _ = fut.as_mut().poll(&mut cx);
+        }
+        Ok(())
     }
 }
 
@@ -221,6 +250,7 @@ pub struct HubMethodDescriptor {
     pub authorization_metadata: Vec<AuthorizationMetadata>,
     unary_handler: Option<UnaryMethodHandler>,
     stream_handler: Option<StreamMethodHandler>,
+    policy_cache: Mutex<HashMap<usize, Arc<AuthorizePolicy>>>,
 }
 
 impl std::fmt::Debug for HubMethodDescriptor {
@@ -251,6 +281,7 @@ impl HubMethodDescriptor {
             authorization_metadata,
             unary_handler: Some(handler),
             stream_handler: None,
+            policy_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -267,6 +298,7 @@ impl HubMethodDescriptor {
             authorization_metadata,
             unary_handler: None,
             stream_handler: Some(handler),
+            policy_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -287,10 +319,86 @@ impl HubMethodDescriptor {
     /// (matching `HubMethodDescriptorTests`).
     pub fn get_authorization_policy<'a>(
         &'a self,
-        _provider: &'a dyn AuthorizationPolicyProvider,
+        provider: &'a dyn AuthorizationPolicyProvider,
     ) -> BoxFuture<'a, Result<Option<Arc<AuthorizePolicy>>, ServerError>> {
         Box::pin(async move {
-            todo!("Wave 2 (server-core): HubMethodDescriptor::get_authorization_policy")
+            if self
+                .authorization_metadata
+                .iter()
+                .any(|m| matches!(m, AuthorizationMetadata::AllowAnonymous))
+            {
+                return Ok(None);
+            }
+            let allows_caching = provider.allows_caching_policies();
+            let provider_key =
+                provider as *const dyn AuthorizationPolicyProvider as *const () as usize;
+            if allows_caching {
+                if let Some(cached) = self
+                    .policy_cache
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get(&provider_key)
+                    .cloned()
+                {
+                    return Ok(Some(cached));
+                }
+            }
+
+            if self.authorization_metadata.is_empty() {
+                let fallback = provider.get_fallback_policy().await?;
+                return match fallback {
+                    Some(policy) => {
+                        let arc = Arc::new(policy);
+                        if allows_caching {
+                            self.policy_cache
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .insert(provider_key, arc.clone());
+                        }
+                        Ok(Some(arc))
+                    }
+                    None => Ok(None),
+                };
+            }
+
+            let mut policies = Vec::with_capacity(self.authorization_metadata.len());
+            for meta in &self.authorization_metadata {
+                match meta {
+                    AuthorizationMetadata::DefaultAuthorize => {
+                        policies.push(provider.get_default_policy().await?);
+                    }
+                    AuthorizationMetadata::NamedPolicy(name) => {
+                        let policy = provider.get_policy(name).await?.ok_or_else(|| {
+                            ServerError::InvalidOperation(format!(
+                                "The AuthorizationPolicy named: '{name}' was not found."
+                            ))
+                        })?;
+                        policies.push(policy);
+                    }
+                    AuthorizationMetadata::Schemes(schemes) => {
+                        let mut policy = provider.get_default_policy().await?;
+                        policy
+                            .authentication_schemes
+                            .extend(schemes.iter().cloned());
+                        policies.push(policy);
+                    }
+                    AuthorizationMetadata::ExplicitPolicy(policy) => {
+                        policies.push(policy.clone());
+                    }
+                    AuthorizationMetadata::Requirement(req) => {
+                        policies.push(AuthorizePolicy::new().require(req.clone()));
+                    }
+                    AuthorizationMetadata::AllowAnonymous => {}
+                }
+            }
+            let combined = Arc::new(AuthorizePolicy::combine(&policies));
+            if allows_caching {
+                self.policy_cache
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(provider_key, combined.clone());
+            }
+            Ok(Some(combined))
         })
     }
 

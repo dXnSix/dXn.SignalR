@@ -1,9 +1,11 @@
 //! Encoded arguments, cached [`SerializedHubMessage`], and [`HubProtocolResolver`].
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
-use dxn_signalr_protocol::{HubProtocolKind, MaybeSendSync, TransferFormat};
+use dxn_signalr_protocol::{
+    HubProtocolKind, Invocation, MaybeSendSync, OutboundMessage, TransferFormat,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ServerError;
@@ -180,6 +182,55 @@ impl JsonHubProtocol {
     }
 }
 
+fn encode_server_hub_message(
+    kind: HubProtocolKind,
+    message: &ServerHubMessage,
+) -> Result<Bytes, ServerError> {
+    let outbound = match message {
+        ServerHubMessage::Invocation {
+            invocation_id,
+            target,
+            arguments,
+        } => {
+            let mut inv = Invocation::create_single(target.clone(), kind);
+            if let Some(id) = invocation_id {
+                inv.with_invocation_id(id);
+            }
+            for arg in arguments {
+                inv.with_argument(arg)?;
+            }
+            OutboundMessage::invocation(&inv)?
+        }
+        ServerHubMessage::StreamItem {
+            invocation_id,
+            item,
+        } => OutboundMessage::stream_item(kind, invocation_id, item)?,
+        ServerHubMessage::Completion {
+            invocation_id,
+            error,
+            result,
+        } => {
+            if let Some(err) = error {
+                OutboundMessage::completion_error(kind, invocation_id.clone(), err.clone())?
+            } else if let Some(res) = result {
+                OutboundMessage::completion(kind, invocation_id.clone(), res)?
+            } else {
+                OutboundMessage::completion_void(kind, invocation_id.clone())?
+            }
+        }
+        ServerHubMessage::Ping => OutboundMessage::ping(kind),
+        ServerHubMessage::Close {
+            error,
+            allow_reconnect,
+        } => OutboundMessage::close(kind, error.as_deref(), *allow_reconnect)?,
+        ServerHubMessage::Ack { sequence_id } => OutboundMessage::ack(kind, *sequence_id)?,
+        ServerHubMessage::Sequence { sequence_id } => {
+            OutboundMessage::sequence(kind, *sequence_id)?
+        }
+    };
+    Ok(outbound.frame.bytes().clone())
+}
+
 impl HubProtocol for JsonHubProtocol {
     fn name(&self) -> &str {
         "json"
@@ -197,8 +248,8 @@ impl HubProtocol for JsonHubProtocol {
         HubProtocolKind::Json.is_version_supported(version)
     }
 
-    fn get_message_bytes(&self, _message: &ServerHubMessage) -> Result<Bytes, ServerError> {
-        todo!("Wave 2 (server-core): JsonHubProtocol::get_message_bytes")
+    fn get_message_bytes(&self, message: &ServerHubMessage) -> Result<Bytes, ServerError> {
+        encode_server_hub_message(HubProtocolKind::Json, message)
     }
 }
 
@@ -233,8 +284,8 @@ impl HubProtocol for MessagePackHubProtocol {
         HubProtocolKind::MessagePack.is_version_supported(version)
     }
 
-    fn get_message_bytes(&self, _message: &ServerHubMessage) -> Result<Bytes, ServerError> {
-        todo!("Wave 2 (server-core): MessagePackHubProtocol::get_message_bytes")
+    fn get_message_bytes(&self, message: &ServerHubMessage) -> Result<Bytes, ServerError> {
+        encode_server_hub_message(HubProtocolKind::MessagePack, message)
     }
 }
 
@@ -288,17 +339,31 @@ impl SerializedHubMessage {
     }
 
     /// Returns the cached serialized bytes for `protocol`, serializing once under lock on miss.
-    pub fn get_serialized_message(
-        &self,
-        _protocol: &dyn HubProtocol,
-    ) -> Result<Bytes, ServerError> {
-        todo!("Wave 2 (server-core): SerializedHubMessage::get_serialized_message")
+    pub fn get_serialized_message(&self, protocol: &dyn HubProtocol) -> Result<Bytes, ServerError> {
+        let mut guard = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(existing) = guard
+            .iter()
+            .find(|entry| entry.protocol_name.eq_ignore_ascii_case(protocol.name()))
+        {
+            return Ok(existing.serialized.clone());
+        }
+        let message = self.message.as_ref().ok_or_else(|| {
+            ServerError::UnsupportedProtocol(format!(
+                "no pre-serialized payload available for protocol '{}'",
+                protocol.name()
+            ))
+        })?;
+        let bytes = protocol.get_message_bytes(message)?;
+        guard.push(SerializedMessage::new(protocol.name(), bytes.clone()));
+        Ok(bytes)
     }
 
     /// Returns all currently cached [`SerializedMessage`] entries.
     pub fn get_all_serializations(&self) -> Vec<SerializedMessage> {
-        let _ = &self.cached;
-        todo!("Wave 2 (server-core): SerializedHubMessage::get_all_serializations")
+        self.cached
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -345,15 +410,38 @@ impl Default for DefaultHubProtocolResolver {
 
 impl HubProtocolResolver for DefaultHubProtocolResolver {
     fn all_protocols(&self) -> Vec<Arc<dyn HubProtocol>> {
-        let _ = &self.protocols;
-        todo!("Wave 2 (server-core): DefaultHubProtocolResolver::all_protocols")
+        let mut deduped: Vec<Arc<dyn HubProtocol>> = Vec::with_capacity(self.protocols.len());
+        for protocol in &self.protocols {
+            if let Some(slot) = deduped
+                .iter_mut()
+                .find(|existing| existing.name().eq_ignore_ascii_case(protocol.name()))
+            {
+                *slot = protocol.clone();
+            } else {
+                deduped.push(protocol.clone());
+            }
+        }
+        deduped
     }
 
     fn get_protocol(
         &self,
-        _protocol_name: Option<&str>,
-        _supported_protocols: Option<&[String]>,
+        protocol_name: Option<&str>,
+        supported_protocols: Option<&[String]>,
     ) -> Result<Option<Arc<dyn HubProtocol>>, ServerError> {
-        todo!("Wave 2 (server-core): DefaultHubProtocolResolver::get_protocol")
+        let Some(name) = protocol_name else {
+            return Err(ServerError::ArgumentNull("protocolName"));
+        };
+        if let Some(supported) = supported_protocols {
+            if !supported.iter().any(|s| s.eq_ignore_ascii_case(name)) {
+                return Ok(None);
+            }
+        }
+        Ok(self
+            .protocols
+            .iter()
+            .rev()
+            .find(|p| p.name().eq_ignore_ascii_case(name))
+            .cloned())
     }
 }

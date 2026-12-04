@@ -37,20 +37,41 @@ pub struct HubLifetimeContext {
 }
 
 /// Next delegate in the method invocation filter pipeline.
+#[cfg(not(target_arch = "wasm32"))]
 pub type HubFilterNext<'a> = Box<
     dyn FnOnce(HubInvocationContext) -> BoxFuture<'a, Result<Option<EncodedArg>, ServerError>>
         + Send
         + 'a,
 >;
 
+/// Next delegate in the method invocation filter pipeline (single-threaded on `wasm32`).
+#[cfg(target_arch = "wasm32")]
+pub type HubFilterNext<'a> = Box<
+    dyn FnOnce(HubInvocationContext) -> BoxFuture<'a, Result<Option<EncodedArg>, ServerError>> + 'a,
+>;
+
 /// Next delegate in the `on_connected` filter pipeline.
+#[cfg(not(target_arch = "wasm32"))]
 pub type HubLifetimeNext<'a> =
     Box<dyn FnOnce(HubLifetimeContext) -> BoxFuture<'a, Result<(), ServerError>> + Send + 'a>;
 
+/// Next delegate in the `on_connected` filter pipeline (single-threaded on `wasm32`).
+#[cfg(target_arch = "wasm32")]
+pub type HubLifetimeNext<'a> =
+    Box<dyn FnOnce(HubLifetimeContext) -> BoxFuture<'a, Result<(), ServerError>> + 'a>;
+
 /// Next delegate in the `on_disconnected` filter pipeline.
+#[cfg(not(target_arch = "wasm32"))]
 pub type HubDisconnectedNext<'a> = Box<
     dyn FnOnce(HubLifetimeContext, Option<ServerError>) -> BoxFuture<'a, Result<(), ServerError>>
         + Send
+        + 'a,
+>;
+
+/// Next delegate in the `on_disconnected` filter pipeline (single-threaded on `wasm32`).
+#[cfg(target_arch = "wasm32")]
+pub type HubDisconnectedNext<'a> = Box<
+    dyn FnOnce(HubLifetimeContext, Option<ServerError>) -> BoxFuture<'a, Result<(), ServerError>>
         + 'a,
 >;
 
