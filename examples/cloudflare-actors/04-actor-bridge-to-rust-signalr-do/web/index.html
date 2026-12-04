@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Hybrid @cloudflare/actors + Rust SignalRHubDO Order Console</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge-cf">04 · Hybrid TS Actor + Rust DO</span>
+        <div>
+          <h1>OrderWorkflowActor → Rust <code>SignalRHubDO</code> Console</h1>
+          <p class="subtitle">TypeScript <code>@cloudflare/actors</code> + Alarms + <code>HubControlCommand</code> → Rust <code>dxn-signalr-cloudflare</code> (JSON &amp; MessagePack)</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="protocol-toggle" role="group" aria-label="Wire protocol">
+          <button id="btn-proto-json" class="proto-btn active" type="button">JSON</button>
+          <button id="btn-proto-msgpack" class="proto-btn" type="button">MessagePack</button>
+        </div>
+        <span id="status-pill" class="status-pill status-connecting">Connecting…</span>
+      </div>
+    </header>
+
+    <section class="metrics-bar">
+      <div class="metric-card">
+        <span class="metric-label">@Persist Orders Created</span>
+        <strong id="stat-orders" class="metric-value accent">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">@Persist Bridge Dispatches</span>
+        <strong id="stat-dispatches" class="metric-value cyan">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">@Persist Follow-Ups Fired</span>
+        <strong id="stat-followups" class="metric-value emerald">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">SQLite Dispatch Audits</span>
+        <strong id="stat-audits" class="metric-value violet">0</strong>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Rust <code>SignalRHubDO</code> Target</span>
+        <strong id="stat-rust-url" class="metric-url">—</strong>
+      </div>
+    </section>
+
+    <main class="grid-layout">
+      <aside class="sidebar">
+        <section class="card">
+          <h2>Submit Order (<code>POST /orders</code>)</h2>
+          <p class="small muted">
+            Persists to <code>OrderWorkflowActor</code> SQLite, dispatches immediate <code>OrderEvent</code> via
+            <code>HubControlCommand</code>, and schedules a 2s <code>onOrderFollowUp</code> alarm.
+          </p>
+          <form id="order-form" class="stack mt">
+            <label class="field">
+              <span>Order ID</span>
+              <input id="order-id" type="text" value="ORD-1002" required />
+            </label>
+            <label class="field">
+              <span>Customer</span>
+              <input id="order-customer" type="text" value="Grace Hopper" required />
+            </label>
+            <div class="two-col">
+              <label class="field">
+                <span>Topic (Group)</span>
+                <input id="order-topic" type="text" value="orders-eu" required />
+              </label>
+              <label class="field">
+                <span>Total (cents)</span>
+                <input id="order-cents" type="number" min="100" step="100" value="75000" required />
+              </label>
+            </div>
+            <button class="btn btn-primary" type="submit">Create Order &amp; Trigger 2s Alarm</button>
+          </form>
+          <div id="order-submit-result" class="probe-box muted">Submit an order to watch live immediate + alarm-driven fan-out.</div>
+        </section>
+
+        <section class="card">
+          <h2>Rust <code>SignalRHubDO</code> Controls</h2>
+          <form id="topic-form" class="inline-form">
+            <input id="sub-topic" type="text" value="orders-eu" placeholder="Topic group…" required />
+            <button class="btn btn-secondary" type="submit">JoinTopic</button>
+          </form>
+          <div class="chip-row">
+            <button type="button" class="chip topic-chip" data-topic="orders-eu">orders-eu</button>
+            <button type="button" class="chip topic-chip" data-topic="orders-us">orders-us</button>
+            <button type="button" class="chip topic-chip" data-topic="vip">vip</button>
+          </div>
+          <div class="btn-row mt">
+            <button id="btn-ping-hub" class="btn btn-secondary" type="button">PingHub RPC</button>
+            <button id="btn-probe-dispatch" class="btn btn-danger" type="button">Probe /__dispatch (403)</button>
+          </div>
+          <div id="probe-result" class="probe-box muted">
+            Toggle JSON vs MessagePack above, invoke <code>PingHub</code>, or verify public <code>/__dispatch</code> returns <code>403 Forbidden</code>.
+          </div>
+          <p class="hint">
+            The always-running Rust <code>client-driver</code> keeps BOTH a JSON and a MessagePack client subscribed to
+            <code>orders-eu</code> and logs every event in Aspire.
+          </p>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Orders Table (<code>OrderWorkflowActor</code> SQLite)</h2>
+              <p class="small muted">Update any order's status to trigger a live <code>HubControlCommand</code> broadcast.</p>
+            </div>
+            <button id="btn-refresh-orders" class="btn btn-ghost" type="button">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Customer</th>
+                  <th>Topic</th>
+                  <th>Total</th>
+                  <th>Status</th>
+                  <th>Update Status</th>
+                </tr>
+              </thead>
+              <tbody id="orders-tbody">
+                <tr>
+                  <td colspan="6" class="muted center">Loading orders…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Live Rust <code>SignalRHubDO</code> Push Stream</h2>
+              <p class="small muted">
+                Receiving <code>OrderEvent</code> &amp; 2s alarm-driven <code>OrderFollowUp</code> frames over
+                <code id="active-proto-label">json</code>.
+              </p>
+            </div>
+            <button id="btn-clear-events" class="btn btn-ghost" type="button">Clear</button>
+          </div>
+          <div id="events-feed" class="events-feed" aria-live="polite"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>SQLite <code>dispatch_audit</code> Trail</h2>
+              <p class="small muted">Every authenticated <code>POST /internal/bridge/dispatch</code> from TS Actor → Rust DO.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Order</th>
+                  <th>Hub Method</th>
+                  <th>Shard</th>
+                  <th>HTTP</th>
+                  <th>Dispatched At</th>
+                </tr>
+              </thead>
+              <tbody id="audits-tbody">
+                <tr>
+                  <td colspan="6" class="muted center">Waiting for bridge dispatches…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -186,6 +186,7 @@ fn build_signalr_client(
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run_once = std::env::args().any(|arg| arg == "--once");
     let rust_signalr_url = std::env::var("RUST_SIGNALR_URL").map_err(|_| {
         "RUST_SIGNALR_URL environment variable is required (set automatically by Aspire AppHost)"
     })?;
@@ -327,8 +328,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // 6. Inspect SQLite + `@Persist` metrics from `OrderWorkflowActor`.
-    // The SignalR WebSocket push can reach subscribers a few milliseconds before the Actor's
-    // outbound `fetch()` resolves and writes the `dispatch_audit` row, so poll briefly.
     let mut snapshot: Option<OrdersSnapshot> = None;
     for _ in 0..20 {
         let (list_status, list_body) = http_request(&actor_ep, "GET", "/orders", None).await?;
@@ -355,6 +354,57 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         snapshot.metrics.follow_ups_fired,
         snapshot.dispatch_audit_count
     );
+    println!("[client] PASS: 04-actor-bridge-to-rust-signalr-do initial verification succeeded.");
+
+    if !run_once {
+        println!(
+            "[client] staying connected as live dual-protocol (JSON + MessagePack) Rust subscribers on topic '{topic}' — open {actor_url} to submit & update orders! (Ctrl+C to stop)"
+        );
+
+        let mut heartbeat = tokio::time::interval(Duration::from_secs(60));
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let _ = heartbeat.tick().await;
+
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    println!("[client] Ctrl+C received; disconnecting JSON and MessagePack subscribers...");
+                    break;
+                }
+                Some(evt) = json_evt_rx.recv() => {
+                    println!(
+                        "[rust/JSON] OrderEvent orderId='{}' customer='{}' status='{}' totalCents={} source='{}' at {}",
+                        evt.order_id, evt.customer, evt.status, evt.total_cents, evt.source, evt.emitted_at
+                    );
+                }
+                Some(evt) = mp_evt_rx.recv() => {
+                    println!(
+                        "[rust/MsgPack] OrderEvent orderId='{}' customer='{}' status='{}' totalCents={} source='{}' at {}",
+                        evt.order_id, evt.customer, evt.status, evt.total_cents, evt.source, evt.emitted_at
+                    );
+                }
+                Some(fu) = json_fu_rx.recv() => {
+                    println!(
+                        "[rust/JSON] OrderFollowUp orderId='{}' customer='{}' status='{}' source='{}' at {}",
+                        fu.order_id, fu.customer, fu.status, fu.source, fu.emitted_at
+                    );
+                }
+                Some(fu) = mp_fu_rx.recv() => {
+                    println!(
+                        "[rust/MsgPack] OrderFollowUp orderId='{}' customer='{}' status='{}' source='{}' at {}",
+                        fu.order_id, fu.customer, fu.status, fu.source, fu.emitted_at
+                    );
+                }
+                _ = heartbeat.tick() => {
+                    let j_ok = json_client.invoke::<String>("PingHub".to_string()).await.is_ok();
+                    let m_ok = msgpack_client.invoke::<String>("PingHub".to_string()).await.is_ok();
+                    println!(
+                        "[client] dual-protocol heartbeat -> JSON PingHub={j_ok}, MessagePack PingHub={m_ok}"
+                    );
+                }
+            }
+        }
+    }
 
     json_evt_sub.unregister();
     mp_evt_sub.unregister();
@@ -363,8 +413,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     json_client.disconnect();
     msgpack_client.disconnect();
 
-    println!(
-        "[client] PASS: 04-actor-bridge-to-rust-signalr-do end-to-end verification succeeded."
-    );
+    println!("[client] disconnected cleanly.");
     Ok(())
 }

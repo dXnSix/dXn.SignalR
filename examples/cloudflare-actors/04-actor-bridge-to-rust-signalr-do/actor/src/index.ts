@@ -28,6 +28,12 @@ interface CreateOrderRequest {
   shard?: string;
 }
 
+interface UpdateOrderRequest {
+  orderId: string;
+  status: string;
+  shard?: string;
+}
+
 interface FollowUpAlarmPayload {
   orderId: string;
   customer: string;
@@ -142,6 +148,76 @@ export class OrderWorkflowActor extends Actor<Env> {
       return new Response("ok", { status: 200 });
     }
 
+    if (request.method === "GET" && url.pathname === "/api/config") {
+      return Response.json({
+        example: "04-actor-bridge-to-rust-signalr-do",
+        actorName: this.name ?? "default",
+        rustSignalrUrl: this.env.RUST_SIGNALR_URL?.replace(/\/+$/, "") ?? "",
+        defaultShard: "events-default",
+        defaultTopic: "orders-eu",
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/orders/update") {
+      const body = (await request.json()) as UpdateOrderRequest;
+      const orderId = String(body.orderId ?? "").trim();
+      const status = String(body.status ?? "").trim();
+      if (!orderId || !status) {
+        return Response.json({ error: "orderId and status are required" }, { status: 400 });
+      }
+
+      const existing = this.sql<{
+        order_id: string;
+        customer: string;
+        topic: string;
+        total_cents: number;
+      }>`
+        SELECT order_id, customer, topic, total_cents
+        FROM orders
+        WHERE order_id = ${orderId}
+      `;
+      if (existing.length === 0) {
+        return Response.json({ error: `Order '${orderId}' not found` }, { status: 404 });
+      }
+
+      const row = existing[0];
+      const shard = body.shard ?? "events-default";
+      const updatedAt = new Date().toISOString();
+
+      this.sql`
+        UPDATE orders
+        SET status = ${status}
+        WHERE order_id = ${orderId}
+      `;
+
+      const eventPayload = {
+        orderId: row.order_id,
+        customer: row.customer,
+        topic: row.topic,
+        totalCents: row.total_cents,
+        status,
+        source: "cloudflare-actors-update",
+        emittedAt: updatedAt,
+      };
+
+      const dispatchStatus = await this.dispatchToRustSignalR(row.order_id, {
+        shard,
+        command: {
+          cmd: "send_group",
+          group: row.topic,
+          method: "OrderEvent",
+          args: [eventPayload],
+        },
+      });
+
+      return Response.json({
+        orderId: row.order_id,
+        status,
+        dispatchStatus,
+        metrics: this.metrics,
+      });
+    }
+
     if (request.method === "POST" && url.pathname === "/orders") {
       const body = (await request.json()) as CreateOrderRequest;
       const shard = body.shard ?? "events-default";
@@ -238,6 +314,14 @@ export class OrderWorkflowActor extends Actor<Env> {
           createdAt: row.created_at,
         })),
         dispatchAuditCount: audits.length,
+        dispatchAudits: audits.map((a) => ({
+          id: a.id,
+          orderId: a.order_id,
+          method: a.method,
+          shard: a.shard,
+          statusCode: a.status_code,
+          dispatchedAt: a.dispatched_at,
+        })),
       });
     }
 

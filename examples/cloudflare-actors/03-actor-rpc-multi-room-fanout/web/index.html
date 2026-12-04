@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — @cloudflare/actors Inter-Actor RPC Multi-Room Console</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge-cf">03 · @cloudflare/actors</span>
+        <div>
+          <h1>RoomActor &amp; DirectoryActor — Multi-Room RPC Console</h1>
+          <p class="subtitle"><code>Actor.get(id)</code> RPC · Isolated Per-Room DOs · Parallel Global Fan-Out &amp; Peer Whispers</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="status-pill" class="status-pill status-connecting">Connecting…</span>
+        <span id="current-room-pill" class="badge-room">/rooms/gamma</span>
+      </div>
+    </header>
+
+    <main class="grid-layout">
+      <aside class="sidebar">
+        <section class="card">
+          <h2>Connect to a <code>RoomActor</code></h2>
+          <form id="connect-form" class="stack">
+            <label class="field">
+              <span>User Name (<code>Identify</code>)</span>
+              <input id="input-user" type="text" value="browser-ops" maxlength="40" required />
+            </label>
+            <label class="field">
+              <span>Target Room DO (<code>/rooms/&lt;id&gt;</code>)</span>
+              <input id="input-room" type="text" value="gamma" maxlength="40" required />
+            </label>
+            <div class="chip-row">
+              <button type="button" class="chip room-chip" data-room="alpha">alpha (Alice/Rust)</button>
+              <button type="button" class="chip room-chip" data-room="beta">beta (Bob/Rust)</button>
+              <button type="button" class="chip room-chip" data-room="gamma">gamma</button>
+              <button type="button" class="chip room-chip" data-room="lobby">lobby</button>
+            </div>
+            <button class="btn btn-primary" type="submit">Switch Room &amp; Identify</button>
+          </form>
+          <p class="hint">
+            Each room maps to its own Durable Object via <code>RoomActor.nameFromRequest</code> and reports
+            presence to <code>DirectoryActor.get("global")</code>.
+          </p>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2><code>DirectoryActor</code> Presence</h2>
+              <p class="small muted">Live global room table via <code>GET /directory</code></p>
+            </div>
+            <button id="btn-refresh-dir" class="btn btn-ghost" type="button">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Room DO</th>
+                  <th>Members</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="directory-tbody">
+                <tr>
+                  <td colspan="3" class="muted center">Loading directory…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="hint">
+            Live Rust <code>dxn-signalr-client</code> peers stay connected in <code>alpha</code> (<code>alice</code>)
+            and <code>beta</code> (<code>bob</code>).
+          </p>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <div class="actions-grid">
+          <section class="card">
+            <h2>Parallel Global Broadcast</h2>
+            <p class="small muted">
+              <code>RoomActor</code> → RPC <code>DirectoryActor.get("global")</code> → <code>Promise.all(RoomActor.get(id))</code>
+            </p>
+            <form id="announce-form" class="stack mt">
+              <label class="field">
+                <span>Announcement Text</span>
+                <input id="announce-text" type="text" value="All rooms: edge rollout v2.4 completed!" required />
+              </label>
+              <button class="btn btn-primary" type="submit">AnnounceGlobally (All Rooms)</button>
+            </form>
+            <div id="announce-result" class="rpc-result muted">Waiting for broadcast…</div>
+          </section>
+
+          <section class="card">
+            <h2>Direct Cross-Room Whisper</h2>
+            <p class="small muted">
+              <code>RoomActor</code> → direct peer RPC <code>RoomActor.get(targetRoom).deliverRoomWhisper()</code>
+            </p>
+            <form id="whisper-form" class="stack mt">
+              <label class="field">
+                <span>Target Room</span>
+                <input id="whisper-target" type="text" value="alpha" required />
+              </label>
+              <div class="chip-row">
+                <button type="button" class="chip target-chip" data-target="alpha">alpha</button>
+                <button type="button" class="chip target-chip" data-target="beta">beta</button>
+                <button type="button" class="chip target-chip" data-target="gamma">gamma</button>
+              </div>
+              <label class="field">
+                <span>Whisper Text</span>
+                <input id="whisper-text" type="text" value="Hello Alice in alpha via direct Actor RPC!" required />
+              </label>
+              <button class="btn btn-secondary" type="submit">WhisperRoom (Direct RPC)</button>
+            </form>
+            <div id="whisper-result" class="rpc-result muted">Send a whisper to alpha or beta to get a live Rust reply!</div>
+          </section>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Live Cross-Room SignalR Event Stream</h2>
+              <p class="small muted">
+                Displays <code>GlobalAnnouncement</code> and <code>RoomWhisper</code> frames delivered to your active
+                <code>RoomActor</code>.
+              </p>
+            </div>
+            <button id="btn-clear-events" class="btn btn-ghost" type="button">Clear</button>
+          </div>
+          <div id="events-feed" class="events-feed" aria-live="polite"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
