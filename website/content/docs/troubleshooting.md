@@ -5,7 +5,7 @@ group: Reference
 order: 190
 ---
 
-Start from what you observe. Each entry names the `ErrorKind` where there is one and points at the fix. Turn on `RUST_LOG=dxn_signalr=debug` first when the symptom is not an error; see [Logging](./errors.md#logging).
+Start from what you observe. Each entry names the `ErrorKind` where there is one and points at the fix. Turn on `RUST_LOG=dxn_signalr_client=debug` first when the symptom is not an error; see [Logging](./errors.md#logging).
 
 ## Connecting
 

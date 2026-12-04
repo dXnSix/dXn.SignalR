@@ -57,15 +57,17 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
   {
     IReadOnlyList<string> files = await RepositoryFiles.ListAsync(environment.RepositoryRoot);
     List<string> violations = [];
-    foreach(string file in files.Where(file => file.StartsWith("src/", StringComparison.Ordinal) && file.EndsWith(".rs", StringComparison.Ordinal)))
+    foreach(string file in files.Where(file => file.StartsWith("crates/", StringComparison.Ordinal)
+                                               && file.Contains("/src/", StringComparison.Ordinal)
+                                               && file.EndsWith(".rs", StringComparison.Ordinal)))
     {
       string text = await File.ReadAllTextAsync(Path.Combine(environment.RepositoryRoot, file));
       violations.AddRange(_removedHooks.Where(hook => text.Contains(hook, StringComparison.Ordinal)).Select(hook => $"{file}: {hook}"));
     }
 
     Assert.Empty(violations);
-    Assert.False(File.Exists(Path.Combine(environment.RepositoryRoot, "src", "tests", "tests_tokio.rs")));
-    Assert.False(File.Exists(Path.Combine(environment.RepositoryRoot, "src", "tests", "tests_msgpack.rs")));
+    Assert.False(File.Exists(Path.Combine(environment.RepositoryRoot, "crates", "dxn-signalr-client", "src", "tests", "tests_tokio.rs")));
+    Assert.False(File.Exists(Path.Combine(environment.RepositoryRoot, "crates", "dxn-signalr-client", "src", "tests", "tests_msgpack.rs")));
   }
 
   [Fact]
@@ -147,7 +149,7 @@ public sealed partial class RepositoryTests(AspireEnvironment environment)
     Assert.DoesNotContain("webServer", playwright, StringComparison.Ordinal);
 
     IReadOnlyList<string> files = await RepositoryFiles.ListAsync(environment.RepositoryRoot);
-    string[] scenarioRoots = ["tests/e2e/", "tests/wasm-fixture/src/", "tools-node/tests/", "tools-node/wasm-host/", "dotnet/dXn.SignalR."];
+    string[] scenarioRoots = ["crates/dxn-signalr-client/tests/e2e/", "tests/wasm-fixture/src/", "tools-node/tests/", "tools-node/wasm-host/", "dotnet/dXn.SignalR."];
     List<string> violations = [];
     foreach(string file in files.Where(file => scenarioRoots.Any(root => file.StartsWith(root, StringComparison.Ordinal))))
     {

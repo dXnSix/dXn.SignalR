@@ -10,9 +10,9 @@ A connection is described by a closure over `ConnectionConfiguration`. This page
 ## Entry points
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-async fn entry_points() -> Result<(), dxn_signalr::Error> {
+async fn entry_points() -> Result<(), dxn_signalr_client::Error> {
     // Build without I/O, register callbacks and hooks, then start
     // (`HubConnectionBuilder.Build()` and `StartAsync` in the .NET client).
     let client = SignalRClient::new("localhost", "hubs/chat", |c| {
@@ -34,19 +34,19 @@ async fn entry_points() -> Result<(), dxn_signalr::Error> {
 }
 ```
 
-`connect` and `connect_with` are `new` followed by `start`. They are `async` and return `Result<SignalRClient, dxn_signalr::Error>`. Prefer `new` when the hub sends right after connecting (from `OnConnectedAsync`): callbacks registered before `start` receive those messages, while a callback registered after `connect_with` returned can miss them.
+`connect` and `connect_with` are `new` followed by `start`. They are `async` and return `Result<SignalRClient, dxn_signalr_client::Error>`. Prefer `new` when the hub sends right after connecting (from `OnConnectedAsync`): callbacks registered before `start` receive those messages, while a callback registered after `connect_with` returned can miss them.
 
 `connect_with` takes any `FnMut(&mut ConnectionConfiguration)` and `new` any `FnOnce`, so you can pass a named function. That is how adapter layers forward options:
 
 ```rust
-use dxn_signalr::{ConnectionConfiguration, SignalRClient};
+use dxn_signalr_client::{ConnectionConfiguration, SignalRClient};
 
 fn production(c: &mut ConnectionConfiguration) {
     c.with_port(8443);
     c.authenticate_bearer(std::env::var("API_TOKEN").unwrap_or_default());
 }
 
-async fn connect() -> Result<SignalRClient, dxn_signalr::Error> {
+async fn connect() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::connect_with("api.example.com", "hubs/chat", production).await
 }
 ```
@@ -84,9 +84,9 @@ Each negotiate request and the transport start are bounded by `with_connect_time
 ### Skipping negotiation
 
 ```rust
-use dxn_signalr::{SignalRClient, Transports};
+use dxn_signalr_client::{SignalRClient, Transports};
 
-async fn direct() -> Result<SignalRClient, dxn_signalr::Error> {
+async fn direct() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::connect_with("localhost", "chat", |c| {
         c.unsecure();
         c.with_port(5000);
@@ -106,9 +106,9 @@ Every request carries the official clients' headers: a `User-Agent` of the form 
 `with_header(name, value)` adds an application header, like the .NET client's `HttpConnectionOptions.Headers`:
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn tenant() -> Result<SignalRClient, dxn_signalr::Error> {
+fn tenant() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("localhost", "chat", |c| {
         c.with_header("X-Tenant", "blue");
     })
@@ -124,9 +124,9 @@ An invalid name or value, or a header the transport owns (`Host`, `Content-Lengt
 `with_request_hook` gives the application every request before it is sent, like the .NET client's `HttpMessageHandlerFactory`. It runs once per request, after the defaults, your headers, the credentials and the body's `Content-Type` are in place.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn hooked() -> Result<SignalRClient, dxn_signalr::Error> {
+fn hooked() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("localhost", "chat", |c| {
         c.with_request_hook(|request| {
             // `transport()` is `None` for negotiate; `method()` and `url()` name the request.
@@ -145,9 +145,9 @@ fn hooked() -> Result<SignalRClient, dxn_signalr::Error> {
 Native clients keep cookies like the .NET `CookieContainer`: `Set-Cookie` headers from negotiate and the transports are stored and sent back across reconnects, so a load balancer's affinity cookie (Azure App Service's `ARRAffinity`) keeps the connection on the server that negotiated it. Each client has its own jar; pass a `CookieJar` to share one or to seed it:
 
 ```rust
-use dxn_signalr::{CookieJar, SignalRClient};
+use dxn_signalr_client::{CookieJar, SignalRClient};
 
-fn with_jar() -> Result<SignalRClient, dxn_signalr::Error> {
+fn with_jar() -> Result<SignalRClient, dxn_signalr_client::Error> {
     let jar = CookieJar::new();
     jar.set_cookie("https://hub.example.com/chat", "tenant=blue; Path=/");
     SignalRClient::new("hub.example.com", "chat", |c| {
@@ -163,9 +163,9 @@ fn with_jar() -> Result<SignalRClient, dxn_signalr::Error> {
 Every native connection belongs to one Tokio runtime: the handle passed to `with_runtime_handle`, otherwise the runtime `new` is called from, otherwise `new` fails before any I/O with a `Configuration` error naming both options. The client's futures can then be awaited from any executor.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-async fn on_my_runtime(runtime: &tokio::runtime::Runtime) -> Result<SignalRClient, dxn_signalr::Error> {
+async fn on_my_runtime(runtime: &tokio::runtime::Runtime) -> Result<SignalRClient, dxn_signalr_client::Error> {
     let handle = runtime.handle().clone();
     SignalRClient::connect_with("localhost", "chat", move |c| {
         c.with_runtime_handle(handle.clone());

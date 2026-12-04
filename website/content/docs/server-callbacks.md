@@ -10,7 +10,7 @@ A hub calls clients with `Clients.All.SendAsync("Target", args...)` or a strongl
 ## Register a callback
 
 ```rust
-use dxn_signalr::{CallbackHandler, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, SignalRClient};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -53,7 +53,7 @@ fn listen(client: &mut SignalRClient) {
 `register_typed` decodes the server's arguments into a tuple before the callback runs, like the .NET client's `On<T1, T2>`:
 
 ```rust
-use dxn_signalr::{CallbackHandler, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, SignalRClient};
 
 fn prices(client: &mut SignalRClient) {
     let registration = client.register_typed("PriceChanged", |_ctx, (symbol, price): (String, f64)| {
@@ -70,7 +70,7 @@ When the arguments do not bind (another count, or a value that does not decode),
 `register_async` takes a callback that returns a future. The dispatch task awaits it before the next callback or call, as the .NET client awaits asynchronous `On` handlers. Awaiting an `invoke` inside is fine: completions are processed while the callback waits.
 
 ```rust
-use dxn_signalr::{CallbackHandler, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, SignalRClient};
 
 fn refresh(client: &mut SignalRClient) {
     let registration = client.register_async("Refresh".to_string(), |ctx| async move {
@@ -101,7 +101,7 @@ public async Task<bool> Checkout(string connectionId, decimal amount) =>
 ```
 
 ```rust
-use dxn_signalr::{CallbackHandler, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, SignalRClient};
 
 fn confirm(client: &mut SignalRClient) {
     let registration = client.register_async("ConfirmPurchase".to_string(), |mut ctx| async move {
@@ -146,7 +146,7 @@ A callback that needs the client outside the call should capture a `WeakSignalRC
 :::
 
 ```rust
-use dxn_signalr::{CallbackHandler, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, SignalRClient};
 
 fn tidy(client: &mut SignalRClient) {
     let on_message = client.register_typed("ReceiveMessage", |_ctx, (text,): (String,)| {

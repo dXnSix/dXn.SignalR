@@ -3,13 +3,10 @@ name: End-to-end
 # Pull requests and manual dispatch only: nothing runs on a push to master or on a schedule
 # (Quality's light jobs check master pushes). A release pull request (a same-repository
 # `release-plz-*` branch, `pr_branch_prefix` in release-plz.toml) changes only Cargo.toml and
-# CHANGELOG.md of code master already holds, so every job skips it. Pushes that only change the
-# AgentX epic state and memory run nothing.
+# CHANGELOG.md of code master already holds, so every job skips it.
 on:
   pull_request:
     branches: [master]
-    paths-ignore:
-      - ".agentx/**"
   workflow_dispatch:
 
 permissions:
@@ -72,7 +69,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: e2e-native-${{ matrix.os }}-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: e2e-native-${{ matrix.os }}-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Run native end-to-end cells through Aspire
         run: dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
       - name: Upload redacted end-to-end diagnostics
@@ -116,7 +113,7 @@ jobs:
             artifacts-temp/tools
             artifacts-temp/wasm-fixture-target
             artifacts-temp/wasm-fixture-threads-target
-          key: e2e-browser-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml', 'tests/wasm-fixture/Cargo.toml') }}
+          key: e2e-browser-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml', 'tests/wasm-fixture/Cargo.toml') }}
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: tools-node/package.json
@@ -177,7 +174,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: e2e-android-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: e2e-android-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Free disk space for the emulator
         run: sudo rm -rf /usr/share/swift /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
       - name: Install cargo-ndk
@@ -185,7 +182,7 @@ jobs:
       - name: Build the Android end-to-end binary before the emulator starts
         env:
           CARGO_TARGET_DIR: target/android-e2e
-        run: cargo ndk -t x86_64 -P 24 test --test e2e --features messagepack,proxy-pac,http3,tls-webpki-roots --no-run
+        run: cargo ndk -t x86_64 -P 24 test -p dxn-signalr-client --test e2e --features messagepack,proxy-pac,http3,tls-webpki-roots --no-run
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -238,7 +235,7 @@ jobs:
             target
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: e2e-android-app-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml', 'tests/android-app/**/*.gradle*') }}
+          key: e2e-android-app-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml', 'tests/android-app/**/*.gradle*') }}
       - name: Free disk space for the emulator
         run: sudo rm -rf /usr/share/swift /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
       - name: Install cargo-ndk
@@ -292,7 +289,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: e2e-ios-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: e2e-ios-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Run iOS simulator end-to-end cells through Aspire
         run: dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
       - name: Upload redacted end-to-end diagnostics
@@ -336,7 +333,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: e2e-native-${{ matrix.os }}-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: e2e-native-${{ matrix.os }}-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Run the OS proxy cells through Aspire
         run: dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
       - name: Upload redacted end-to-end diagnostics
@@ -378,7 +375,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/e2e-aws-lc
-          key: e2e-aws-lc-${{ matrix.os }}-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: e2e-aws-lc-${{ matrix.os }}-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Run the aws-lc-rs native cells through Aspire
         run: dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
       - name: Upload redacted end-to-end diagnostics
@@ -416,7 +413,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/android-e2e-aws-lc
-          key: e2e-aws-lc-android-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: e2e-aws-lc-android-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Free disk space for the emulator
         run: sudo rm -rf /usr/share/swift /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
       - name: Install cargo-ndk
@@ -471,7 +468,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/e2e-aws-lc
-          key: e2e-aws-lc-ios-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: e2e-aws-lc-ios-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Run the aws-lc-rs iOS simulator cells through Aspire
         run: dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
       - name: Upload redacted end-to-end diagnostics
@@ -510,7 +507,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: e2e-native-ubuntu-latest-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: e2e-native-ubuntu-latest-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Run the 900-second soak through Aspire
         run: dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E
       - name: Upload redacted end-to-end diagnostics

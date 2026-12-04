@@ -12,9 +12,9 @@ The lifecycle follows the .NET client's `HubConnection`: build a client, registe
 `SignalRClient::new` builds a client that is not started and does no I/O. `start().await` negotiates, connects and completes the handshake.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-async fn run() -> Result<(), dxn_signalr::Error> {
+async fn run() -> Result<(), dxn_signalr_client::Error> {
     let mut client = SignalRClient::new("localhost", "chat", |c| {
         c.with_port(5000);
     })?;
@@ -58,7 +58,7 @@ A call on a client that was never started, or whose start failed, fails with `Er
 Hooks for the .NET client's `Closed`, `Reconnecting` and `Reconnected` events can be added before `start` and stay across restarts. Each returns a handle with `unregister()`.
 
 ```rust
-use dxn_signalr::{CallbackHandler, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, SignalRClient};
 
 fn hooks(client: &SignalRClient) {
     let _reconnecting = client.on_reconnecting(|reason| eprintln!("reconnecting: {reason}"));
@@ -84,7 +84,7 @@ Several hooks per event run in registration order, one at a time, on a task of t
 A hook that needs the client should capture a `WeakSignalRClient` from `client.downgrade()`, not a clone. This restarts the client after a server close, as .NET applications do in `Closed`:
 
 ```rust
-use dxn_signalr::{CallbackHandler, ErrorKind, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, ErrorKind, SignalRClient};
 
 fn restart_on_close(client: &SignalRClient) {
     let weak = client.downgrade();
@@ -117,9 +117,9 @@ Three timers keep a connection honest, a fourth bounds connection setup and a fi
 
 ```rust
 use std::time::Duration;
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn timers() -> Result<SignalRClient, dxn_signalr::Error> {
+fn timers() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("localhost", "chat", |c| {
         c.with_keep_alive_interval(Duration::from_secs(10));
         c.with_server_timeout(Duration::from_secs(40));
@@ -158,9 +158,9 @@ After a suspension longer than the server's client timeout, ASP.NET Core ends th
 `pause()` and `resume()` let the application control the connection, for example when a mobile app moves to the background:
 
 ```rust
-use dxn_signalr::{ConnectionStatus, SignalRClient};
+use dxn_signalr_client::{ConnectionStatus, SignalRClient};
 
-async fn background_and_back(client: &SignalRClient) -> Result<(), dxn_signalr::Error> {
+async fn background_and_back(client: &SignalRClient) -> Result<(), dxn_signalr_client::Error> {
     // Going to the background: end the transport, stop keep-alive and automatic reconnects.
     client.pause().await?;
     assert_eq!(client.status(), ConnectionStatus::Paused);

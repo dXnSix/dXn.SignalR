@@ -25,7 +25,7 @@ public static class MicroBenchmarkBudget
 
   /// <summary>The cargo arguments that run the benchmarks against <see cref="Baseline"/> without overwriting it.</summary>
   public static readonly string[] BenchArguments =
-    ["bench", "--bench", "hot_paths", "--features", "messagepack,bench-internals", "--", "--baseline", Baseline];
+    ["bench", "-p", "dxn-signalr-client", "--bench", "hot_paths", "--features", "messagepack,bench-internals", "--", "--baseline", Baseline];
 
   /// <summary>The minimum speedup of inbound StreamItem and Completion decode-plus-dispatch.</summary>
   public const double InboundSpeedup = 1.5;

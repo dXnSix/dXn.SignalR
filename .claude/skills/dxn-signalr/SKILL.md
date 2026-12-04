@@ -1,25 +1,25 @@
 ---
 name: dxn-signalr
-description: Use, integrate, change, and validate dxn-signalr (Rust crate `dxn_signalr`), the ASP.NET Core SignalR client for native Tokio (Windows, Linux, macOS, Android, iOS) and browser WebAssembly in this repository (dXn.SignalR). Use for adding the dependency and Cargo features, connecting (endpoints, Bearer/Basic auth, negotiation and redirects, skip_negotiation, runtime handles), invoke/send/server streams and stream cancellation, server-to-client callbacks and client results, JSON vs MessagePack and Rust/.NET DTO mapping, ConnectionStatus, keep-alive and timeouts, pause/resume, clone and disconnect semantics, retry policies, manual reconnection and stateful reconnect, rustls TLS features and private CAs, browser/Web Worker/multithreaded WASM, Android and iOS setup, ASP.NET Core server configuration, errors and logging, and for changing the crate with its Aspire end-to-end validation.
+description: Use, integrate, change, and validate dXn.SignalR (`dxn-signalr-client` / Rust crate `dxn_signalr_client` and `dxn-signalr-protocol` / `dxn_signalr_protocol`), the ASP.NET Core SignalR client for native Tokio (Windows, Linux, macOS, Android, iOS) and browser WebAssembly in this repository (dXn.SignalR). Use for adding the dependency and Cargo features, connecting (endpoints, Bearer/Basic auth, negotiation and redirects, skip_negotiation, runtime handles), invoke/send/server streams and stream cancellation, server-to-client callbacks and client results, JSON vs MessagePack and Rust/.NET DTO mapping, ConnectionStatus, keep-alive and timeouts, pause/resume, clone and disconnect semantics, retry policies, manual reconnection and stateful reconnect, rustls TLS features and private CAs, browser/Web Worker/multithreaded WASM, Android and iOS setup, ASP.NET Core server configuration, errors and logging, and for changing the crates with their Aspire end-to-end validation.
 ---
 
 # dxn-signalr
 
-Inspect the affected current source first; it is the source of truth (`src/`, re-exported from
-`src/lib.rs`). Select the reference matching the task, then follow additional links only for a
-concrete need. Paths below are relative to this skill; commands run from the repository root. The
-long-form documentation is in [`docs/`](../../../docs/README.md). Every Rust example in the README
-and `docs/` must compile; `tests/documentation_examples.rs` holds a compiled copy of each, and
-`cargo test documentation_examples_` fails when a changed block has no matching copy.
-Examples in these references may be fragments that assume a `client` in scope.
+Inspect the affected current source first; it is the source of truth (`crates/dxn-signalr-client/src/`,
+re-exported from `crates/dxn-signalr-client/src/lib.rs`, and `crates/dxn-signalr-protocol/src/`).
+Select the reference matching the task, then follow additional links only for a concrete need. Paths
+below are relative to this skill; commands run from the repository root. The long-form documentation
+is in [`docs/`](../../../docs/README.md). Every Rust example in the README and `docs/` must compile;
+`crates/dxn-signalr-client/tests/documentation_examples.rs` holds a compiled copy of each, and
+`cargo test -p dxn-signalr-client documentation_examples_` fails when a changed block has no
+matching copy. Examples in these references may be fragments that assume a `client` in scope.
 
-The package is `dxn-signalr`, imported as `dxn_signalr`; it is released as git tags `vX.Y.Z`, not
-on crates.io or any registry, so consumers pin a release tag
-(`dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }`; see
+The client package is `dxn-signalr-client`, imported as `dxn_signalr_client`; the workspace is
+released as git tags `vX.Y.Z`, not on crates.io or any registry, so consumers pin a release tag
+(`dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }`; see
 [releasing](../../../docs/releasing.md)). One API covers native Tokio targets and browser
 `wasm32-unknown-unknown`; WASI and other `wasm32` targets do not compile. The transports are
-WebSockets, Server-Sent Events and Long Polling. RayX (`../../RayX/RayX.Old`) wraps the crate in
-`rayx_devkit::SignalRService`; compile and test `rayx_devkit` after public API changes.
+WebSockets, Server-Sent Events and Long Polling.
 
 ## Reference Router
 
@@ -60,7 +60,7 @@ WebSockets, Server-Sent Events and Long Polling. RayX (`../../RayX/RayX.Old`) wr
 
 ## Change Constraints
 
-- Preserve the public surface and exported names; this crate is a general network client with no
+- Preserve the public surface and exported names; the crates stay general network libraries with no
   UI framework coupling.
 - Keep native and browser behavior aligned; prove behavior changes on both, with JSON and
   MessagePack.
@@ -68,12 +68,3 @@ WebSockets, Server-Sent Events and Long Polling. RayX (`../../RayX/RayX.Old`) wr
   scenario), run it alone, then run the validation list in `AGENTS.md` once before committing.
 - Public API or behavior changes update `docs/`, the README examples, and this skill's references
   in the same change.
-
-## Memory
-
-AgentX memory lives in `.agentx/memory/`: start at the
-[knowledge index](../../../.agentx/memory/knowledge/INDEX.md) and
-[decision index](../../../.agentx/memory/decisions/INDEX.md). Domains are `client-runtime`
-(`public-api`, `hub-protocol`, `transport`, `connection-lifecycle`, `action-execution`),
-`interop-validation`, and `repository-governance`. Read the touched domain's `rules.md` before
-changing behavior.

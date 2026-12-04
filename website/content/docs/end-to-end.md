@@ -71,7 +71,7 @@ public sealed class ChatHub : Hub
 ```rust
 use std::sync::Arc;
 
-use dxn_signalr::{DefaultRetryPolicy, ErrorKind, ReconnectionConfig, SignalRClient};
+use dxn_signalr_client::{DefaultRetryPolicy, ErrorKind, ReconnectionConfig, SignalRClient};
 use futures::{stream, StreamExt};
 use serde::Deserialize;
 
@@ -84,7 +84,7 @@ struct ChatMessage {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), dxn_signalr::Error> {
+async fn main() -> Result<(), dxn_signalr_client::Error> {
     // `new` does no I/O, so the callbacks below exist before the hub's OnConnectedAsync pushes.
     let mut client = SignalRClient::new("localhost", "chat", |c| {
         c.unsecure();

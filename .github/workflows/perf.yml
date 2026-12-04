@@ -41,7 +41,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: perf-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: perf-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Compare the Rust and .NET clients through Aspire and enforce the budgets
         run: dotnet test dotnet/dXn.SignalR.E2E.Tests --filter "Category=Performance|Category=ReferenceClientBudget"
       - name: Upload the performance report

@@ -79,7 +79,7 @@ public sealed record Scenario(string Name, IReadOnlySet<string> Targets)
   public TimeSpan? Limit { get; init; }
 
   /// <summary>Gets the <c>RUST_LOG</c> filter of the scenario's Rust cells.</summary>
-  public string LogFilter { get; init; } = "dxn_signalr=info";
+  public string LogFilter { get; init; } = "dxn_signalr_client=info";
 
   /// <summary>Gets the bound of one cell: the soak duration plus 60 seconds, the scenario's own limit, or the default bound.</summary>
   public TimeSpan Bound => Soak
@@ -316,7 +316,7 @@ public static class ScenarioCatalog
       Limit = TimeSpan.FromSeconds(600),
       // The stateful sequence trace and any undecodable message (test data only) reach the cell
       // diagnostics.
-      LogFilter = "dxn_signalr=info,dxn_signalr::stateful=debug,dxn_signalr::communication::common=trace",
+      LogFilter = "dxn_signalr_client=info,dxn_signalr::stateful=debug,dxn_signalr_client::communication::common=trace",
       Exclusions = new Dictionary<string, string>
       {
         [_firefox] = "a stress cell runs for minutes; one browser engine (Chromium) proves the browser stateful resume",

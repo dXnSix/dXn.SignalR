@@ -14,7 +14,7 @@ A JWT that expires while the app runs must be replaced on every reconnect. `with
 ```rust
 use std::{sync::Arc, time::{Duration, Instant}};
 
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use tokio::sync::RwLock;
 
 struct Token {
@@ -56,7 +56,7 @@ async fn request_new_token() -> Result<Token, String> {
     })
 }
 
-fn orders_client(store: TokenStore) -> Result<SignalRClient, dxn_signalr::Error> {
+fn orders_client(store: TokenStore) -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("api.example.com", "hubs/orders", move |c| {
         c.with_access_token_factory(move || {
             let store = store.clone();
@@ -85,7 +85,7 @@ A server stream is a `futures::Stream`, so it composes with `select!`. Dropping 
 ```rust
 use std::time::Duration;
 
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use futures::StreamExt;
 use tokio::sync::mpsc;
 
@@ -137,7 +137,7 @@ public async Task<bool> RequestApproval(string connectionId, string question)
 ```
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use tokio::sync::{mpsc, oneshot};
 
 type Prompt = (String, oneshot::Sender<bool>);
@@ -167,7 +167,7 @@ The UI task receives `(question, answer_tx)` from the channel and sends the user
 Three lifecycle hooks cover every transition a UI needs. Fold them into a `watch` channel that the UI task reads.
 
 ```rust
-use dxn_signalr::{ConnectionStatus, SignalRClient};
+use dxn_signalr_client::{ConnectionStatus, SignalRClient};
 use tokio::sync::watch;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -195,7 +195,7 @@ fn track(client: &SignalRClient) -> watch::Receiver<Link> {
 }
 
 /// The "Retry" button: restart a stopped client, or reconnect one that gave up.
-async fn retry(client: &SignalRClient) -> Result<(), dxn_signalr::Error> {
+async fn retry(client: &SignalRClient) -> Result<(), dxn_signalr_client::Error> {
     match client.status() {
         ConnectionStatus::Closed => client.start().await,
         _ => client.resume().await,
@@ -210,7 +210,7 @@ Call `track` before `start`. A transparent stateful resume raises no hook and ke
 After an ordinary reconnect the connection id is new, so server-side group membership is gone. Re-join from `on_reconnected`. The hook captures a weak handle so it does not keep the client alive.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
 fn rejoin_groups(client: &SignalRClient, groups: Vec<String>) {
     let weak = client.downgrade();
@@ -240,7 +240,7 @@ With stateful reconnect a resumed connection keeps its groups and the hook does 
 Mobile operating systems suspend background apps, and the server drops a client that is silent for its client timeout. When the app knows it is going away, `pause()` ends the transport cleanly; `resume()` reconnects when it returns. Both are safe to call at any time (`resume` on a connected client does nothing).
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
 /// Call from the platform's lifecycle notifications, with a handle to the connection's runtime.
 pub fn on_app_state_changed(runtime: &tokio::runtime::Handle, client: &SignalRClient, foreground: bool) {
@@ -265,7 +265,7 @@ With stateful reconnect, a native pause keeps the logical connection for the ser
 Browsers throttle hidden tabs, so pause after the page has been hidden for a while rather than on every tab switch. This snippet needs the `web-sys` features `Window`, `Document` and `VisibilityState`, and `gloo-timers` with `futures`.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use gloo_timers::future::TimeoutFuture;
 use wasm_bindgen::{prelude::*, JsCast};
 
@@ -300,7 +300,7 @@ pub fn pause_when_hidden(client: SignalRClient) -> Result<(), JsValue> {
 `tokio::time::timeout` is not available on `wasm32-unknown-unknown`. Race the call against a `gloo-timers` future.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use futures::future::{select, Either};
 use gloo_timers::future::TimeoutFuture;
 

@@ -13,9 +13,9 @@ By default the client never reconnects: `ReconnectionConfig::default()` holds `N
 
 ```rust
 use std::sync::Arc;
-use dxn_signalr::{DefaultRetryPolicy, ReconnectionConfig, SignalRClient};
+use dxn_signalr_client::{DefaultRetryPolicy, ReconnectionConfig, SignalRClient};
 
-async fn reconnecting() -> Result<SignalRClient, dxn_signalr::Error> {
+async fn reconnecting() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::connect_with("localhost", "chat", |c| {
         c.with_reconnection_policy(ReconnectionConfig {
             policy: Arc::new(DefaultRetryPolicy),
@@ -42,7 +42,7 @@ On a drop the client fails ordinary pending work, moves to `Reconnecting`, raise
 
 ```rust
 use std::{sync::Arc, time::Duration};
-use dxn_signalr::{ExponentialBackoffPolicy, ReconnectionConfig};
+use dxn_signalr_client::{ExponentialBackoffPolicy, ReconnectionConfig};
 
 fn backoff() -> ReconnectionConfig {
     ReconnectionConfig {
@@ -62,7 +62,7 @@ Implement `ReconnectionPolicy` (it must be `Send + Sync` natively). `next_retry_
 
 ```rust
 use std::time::Duration;
-use dxn_signalr::{ErrorKind, ReconnectionPolicy, RetryContext};
+use dxn_signalr_client::{ErrorKind, ReconnectionPolicy, RetryContext};
 
 /// Retries every 5 seconds for at most two minutes, but not after a failed authentication.
 struct ForTwoMinutes;
@@ -85,7 +85,7 @@ A `DisconnectionHandler` takes over: with one configured, the client never recon
 
 ```rust
 use std::sync::Arc;
-use dxn_signalr::{
+use dxn_signalr_client::{
     DefaultRetryPolicy, DisconnectionHandler, ReconnectionConfig, ReconnectionHandler,
     SignalRClient,
 };
@@ -107,7 +107,7 @@ impl DisconnectionHandler for Reconnector {
     }
 }
 
-async fn manual() -> Result<SignalRClient, dxn_signalr::Error> {
+async fn manual() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::connect_with("localhost", "chat", |c| {
         // The policy only paces reconnect_with_policy here; the handler decides when to reconnect.
         c.with_reconnection_policy(ReconnectionConfig {
@@ -147,9 +147,9 @@ ASP.NET Core 8 added [stateful reconnect](https://learn.microsoft.com/aspnet/cor
 
 ```rust
 use std::sync::Arc;
-use dxn_signalr::{DefaultRetryPolicy, ReconnectionConfig, SignalRClient, StatefulReconnectConfig};
+use dxn_signalr_client::{DefaultRetryPolicy, ReconnectionConfig, SignalRClient, StatefulReconnectConfig};
 
-async fn stateful() -> Result<SignalRClient, dxn_signalr::Error> {
+async fn stateful() -> Result<SignalRClient, dxn_signalr_client::Error> {
     let stateful = StatefulReconnectConfig::new(256 * 1024)?; // replay buffer in bytes
     SignalRClient::connect_with("localhost", "chat", move |c| {
         c.with_stateful_reconnect(stateful);

@@ -25,8 +25,8 @@ I/O with an error naming the features. The build script derives the internal `dx
 these features (native targets only); keep `build.rs`.
 
 ```toml
-dxn-signalr = { git = "...", tag = "v1.1.1", default-features = false, features = ["tls-webpki-roots", "tls-aws-lc-rs"] }
-dxn-signalr = { git = "...", tag = "v1.1.1", default-features = false } # plaintext-only native client
+dxn-signalr-client = { git = "...", tag = "v1.1.1", default-features = false, features = ["tls-webpki-roots", "tls-aws-lc-rs"] }
+dxn-signalr-client = { git = "...", tag = "v1.1.1", default-features = false } # plaintext-only native client
 ```
 
 ## Verifier selection
@@ -63,7 +63,7 @@ Android with the platform verifier needs JVM initialization: see [Platforms](pla
 ## TLS config hook
 
 `with_tls_config_hook(|config: &mut rustls::ClientConfig| ...)` (native, TLS features; rustls
-re-exported as `dxn_signalr::tls::rustls`) adjusts each connection's built config once before its
+re-exported as `dxn_signalr_client::tls::rustls`) adjusts each connection's built config once before its
 first use (at `connect`, or on a first redirect to `https`). The result is shared by negotiate,
 transports and reconnects. Replacing the verifier (`dangerous()`) is the application's explicit
 choice. ALPN of negotiate/LP/SSE (and the WebSocket with `Http2`) comes from `with_http_version`

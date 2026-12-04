@@ -3,7 +3,7 @@ using dXn.SignalR.E2E.Tests.Infrastructure;
 
 namespace dXn.SignalR.E2E.Tests.Contracts;
 
-/// <summary>Proves the library builds for RayX's multithreaded (atomics) browser WASM.</summary>
+/// <summary>Proves the library builds for multithreaded (atomics) browser WASM.</summary>
 [Collection(AspireTestGroup.Name)]
 public sealed class ThreadedWasmBuildTests(AspireEnvironment environment)
 {
@@ -18,7 +18,7 @@ public sealed class ThreadedWasmBuildTests(AspireEnvironment environment)
     string[] extra = features == "all-features" ? ["--lib", "--all-features"] : ["--lib"];
     ProcessResult result = await Cargo.RunRawAsync(
                              environment.RepositoryRoot,
-                             ThreadedWasm.BuildArguments("Cargo.toml", target, extra),
+                             ThreadedWasm.BuildArguments("crates/dxn-signalr-client/Cargo.toml", target, extra),
                              new Dictionary<string, string> { ["RUSTFLAGS"] = ThreadedWasm.RustFlags });
     Assert.True(
       result.Succeeded,

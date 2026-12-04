@@ -251,7 +251,7 @@ public static class PerformanceBinaries
 
   /// <summary>The cargo arguments that build the release <c>perf</c> binary.</summary>
   public static readonly string[] RustBuildArguments =
-    ["test", "--test", "perf", "--release", .. CellExecution.E2EFeatures, "--no-run", "--message-format=json"];
+    ["test", "-p", "dxn-signalr-client", "--test", "perf", "--release", .. CellExecution.E2EFeatures, "--no-run", "--message-format=json"];
 
   /// <summary>The .NET reference project, relative to the repository root.</summary>
   public const string ReferenceProject = "dotnet/dXn.SignalR.PerfReference/dXn.SignalR.PerfReference.csproj";

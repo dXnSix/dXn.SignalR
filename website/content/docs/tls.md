@@ -22,10 +22,10 @@ A build can open secure endpoints when it has at least one verifier feature and 
 
 ```toml
 # Bundled roots and aws-lc-rs instead of the defaults:
-dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", default-features = false, features = ["tls-webpki-roots", "tls-aws-lc-rs"] }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", default-features = false, features = ["tls-webpki-roots", "tls-aws-lc-rs"] }
 
 # Plaintext only (for example, an embedded client on a trusted network):
-dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", default-features = false }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", default-features = false }
 ```
 
 `aws-lc-rs` compiles C and assembly, so it needs a working C toolchain for every target you build; `ring` is the simpler default.
@@ -41,9 +41,9 @@ dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", d
 | extra PEM roots, `use_webpki_roots()` | the bundled roots plus the extra roots |
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-async fn bundled() -> Result<SignalRClient, dxn_signalr::Error> {
+async fn bundled() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::connect_with("api.example.com", "hub", |c| {
         c.use_webpki_roots(); // needs the tls-webpki-roots feature
     })
@@ -58,7 +58,7 @@ The platform verifier uses the Windows certificate store, the macOS and iOS Secu
 Trust additional roots, such as an internal or development CA, for one connection with `with_additional_root_certificates_pem`. The extra roots extend the selected verifier; they do not replace it (except on Android, as in the table).
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
 async fn internal() -> Result<SignalRClient, Box<dyn std::error::Error>> {
     let ca = std::fs::read("certs/internal-ca.pem")?;
@@ -77,7 +77,7 @@ The PEM may contain one or more `CERTIFICATE` blocks. Malformed PEM, or PEM with
 Present a client certificate to servers that ask for one (mutual TLS), like the .NET client's `ClientCertificates`:
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
 async fn mutual() -> Result<SignalRClient, Box<dyn std::error::Error>> {
     let chain = std::fs::read("certs/client.pem")?; // the certificate, then any intermediates
@@ -94,12 +94,12 @@ Every native TLS connection of the client presents it when the server requests o
 
 ## Adjusting the rustls configuration
 
-`with_tls_config_hook` hands each connection's rustls `ClientConfig` to the application before its first use, like the .NET client's `HttpMessageHandlerFactory` and `WebSocketConfiguration` expose the TLS options of `SocketsHttpHandler` and `ClientWebSocket`. `dxn_signalr::tls::rustls` re-exports the rustls version the client uses.
+`with_tls_config_hook` hands each connection's rustls `ClientConfig` to the application before its first use, like the .NET client's `HttpMessageHandlerFactory` and `WebSocketConfiguration` expose the TLS options of `SocketsHttpHandler` and `ClientWebSocket`. `dxn_signalr_client::tls::rustls` re-exports the rustls version the client uses.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn tuned() -> Result<SignalRClient, dxn_signalr::Error> {
+fn tuned() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("internal.example.com", "hub", |c| {
         c.with_tls_config_hook(|config| {
             // For example, servers addressed by a name they do not expect in SNI.

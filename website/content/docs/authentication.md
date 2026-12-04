@@ -16,9 +16,9 @@ A connection has one authentication mode. Use a Bearer token for anything tokens
 `authenticate_basic(user, None)` sends `user:` with an empty password. Between Basic and Bearer the last call wins. An access-token factory cannot be combined with either: `new` then fails before any I/O with `ErrorKind::Configuration` naming `with_access_token_factory`.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn bearer(token: String) -> Result<SignalRClient, dxn_signalr::Error> {
+fn bearer(token: String) -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("api.example.com", "hubs/orders", |c| {
         c.authenticate_bearer(token);
     })
@@ -34,9 +34,9 @@ fn bearer(token: String) -> Result<SignalRClient, dxn_signalr::Error> {
 `with_access_token_factory` takes an async function returning `Result<String, String>`, like the .NET client's `AccessTokenProvider`. It is called before every negotiate request (the initial connect, every reconnect that negotiates, each redirect hop) and again whenever a WebSocket is opened, including every stateful resume. Long Polling keeps the token negotiate fetched and asks again only after a 401. A token that a negotiate redirect issued (Azure SignalR Service) is used instead, for every transport of that connection.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn refreshable() -> Result<SignalRClient, dxn_signalr::Error> {
+fn refreshable() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("api.example.com", "hubs/orders", |c| {
         c.with_access_token_factory(|| async {
             // Fetch or refresh the token here.
@@ -60,9 +60,9 @@ Browsers cannot set headers on a WebSocket, and a standard ASP.NET Core server a
 `with_default_credentials()` authenticates with the current Windows account, and `with_credentials(user, password, domain)` with explicit ones, like the .NET client's `UseDefaultCredentials` and `Credentials`. Both are native only.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn intranet() -> Result<SignalRClient, dxn_signalr::Error> {
+fn intranet() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("intranet.example.com", "chat", |c| {
         // The signed-in Windows account (Kerberos, or NTLM where Kerberos is unavailable).
         c.with_default_credentials();

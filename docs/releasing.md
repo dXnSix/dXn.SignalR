@@ -15,7 +15,7 @@ Consumers pin a release tag (see the README's [Installation](../README.md#instal
 
 ```toml
 [dependencies]
-dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
 ```
 
 `Cargo.lock` records the tagged commit. To upgrade, change the tag to a newer one from the
@@ -43,12 +43,9 @@ once: a change that spans both is released here first, then the consumer bumps i
    creates the GitHub Release with the new `CHANGELOG.md` section as its notes.
 
 `v1.0.0` needed no pull request: with `Cargo.toml` at `1.0.0` and no `v*` tag, the `release` job
-of the push that brought the release workflow tagged it (git-only initial release).
-
-`v1.1.0`, which renamed the package from `rayx-signalr` to `dxn-signalr`, was cut with the
-[by-hand fallback](#by-hand-fallback): in git-only mode release-plz looks the package up by its
-new name inside `v1.0.0`, finds nothing and cannot compute a next version. From `v1.1.0` on it
-finds the package again.
+of the push that brought the release workflow tagged it (git-only initial release). When a package
+is renamed in git-only mode, cut that release with the [by-hand fallback](#by-hand-fallback) so
+subsequent releases can look the package up by its current name in the previous tag.
 
 ## The 1.x policy
 
@@ -87,7 +84,7 @@ and this section change together.
 | `fix`, `perf` | patch (`1.0.0` → `1.0.1`) |
 | `feat` | minor (`1.0.0` → `1.1.0`), also for a breaking change whose body states the break |
 | `docs`, `test`, `ci`, `build`, `chore`, `refactor` | none; they ride along in the next release's changelog |
-| `docs(agentx)`, `chore(agentx)`, `chore(release)`, `chore(deps)` | none, and never in the changelog |
+| `chore(release)`, `chore(deps)` | none, and never in the changelog |
 
 `release_commits = "^(feat|fix|perf)"` decides which commits start a release. A fix that touches
 only tests or CI is a `test` or `ci` commit, not a `fix`, so it does not open a patch release.

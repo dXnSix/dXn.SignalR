@@ -15,7 +15,7 @@ public sealed class WasmTransportTests(AspireEnvironment environment)
   {
     IReadOnlyList<string> files = await RepositoryFiles.ListAsync(environment.RepositoryRoot);
     List<string> violations = [];
-    foreach(string file in files.Where(file => file.StartsWith("src/communication/", StringComparison.Ordinal)
+    foreach(string file in files.Where(file => file.StartsWith("crates/dxn-signalr-client/src/communication/", StringComparison.Ordinal)
                                                && file.EndsWith(".rs", StringComparison.Ordinal)))
     {
       string text = await File.ReadAllTextAsync(Path.Combine(environment.RepositoryRoot, file));

@@ -5,7 +5,7 @@ Full chapter: [Server-to-client calls](../../../../docs/04-server-callbacks.md).
 ## Register and unregister
 
 ```rust
-use dxn_signalr::CallbackHandler; // needed for unregister()
+use dxn_signalr_client::CallbackHandler; // needed for unregister()
 
 let handler = client.register("ReceiveMessage".to_string(), |ctx| {
     let user: String = ctx.argument(0).unwrap_or_default();
@@ -58,7 +58,7 @@ Server: `await Clients.Client(id).InvokeAsync<bool>("ConfirmPurchase", amount, c
 a hub method needs `MaximumParallelInvocationsPerClient > 1`).
 
 ```rust
-use dxn_signalr::InvocationContext;
+use dxn_signalr_client::InvocationContext;
 
 let handler = client.register("ConfirmPurchase".to_string(), |mut ctx| {
     let amount: f64 = ctx.argument(0).unwrap_or_default();

@@ -9,9 +9,9 @@ order: 210
 
 ```rust
 use std::time::Duration;
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn configured() -> Result<SignalRClient, dxn_signalr::Error> {
+fn configured() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("hub.example.com", "chat", |c| {
         c.with_port(8443);
         c.authenticate_bearer("<access token>".to_string());

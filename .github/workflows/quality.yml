@@ -4,17 +4,12 @@ name: Quality
 # run only the light ubuntu jobs: rustfmt, clippy and the unit tests (`unit-contract`); every other
 # job carries `github.event_name != 'push'` and stays a pull-request gate. A release pull request
 # (a same-repository `release-plz-*` branch, `pr_branch_prefix` in release-plz.toml) changes only
-# Cargo.toml and CHANGELOG.md, so it runs only rustfmt and clippy. Pushes that only change the
-# AgentX epic state and memory run nothing.
+# Cargo.toml and CHANGELOG.md, so it runs only rustfmt and clippy.
 on:
   pull_request:
     branches: [master]
-    paths-ignore:
-      - ".agentx/**"
   push:
     branches: [master]
-    paths-ignore:
-      - ".agentx/**"
 
 permissions:
   contents: read
@@ -58,9 +53,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: clippy-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: clippy-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Deny compiler and Clippy warnings
-        run: cargo +1.97.0 clippy --all-targets --test e2e --all-features -- -D warnings
+        run: |
+          cargo +1.97.0 clippy --workspace --all-targets --all-features -- -D warnings
+          cargo +1.97.0 clippy -p dxn-signalr-client --test e2e --all-features -- -D warnings
 
   native:
     name: quality / native (${{ matrix.os }}, Rust ${{ matrix.toolchain }})
@@ -84,9 +81,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: native-${{ matrix.os }}-${{ matrix.toolchain }}-${{ hashFiles('Cargo.toml') }}
+          key: native-${{ matrix.os }}-${{ matrix.toolchain }}-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml') }}
       - name: Check native targets and features
-        run: cargo +${{ matrix.toolchain }} check --all-targets --test e2e --all-features
+        run: |
+          cargo +${{ matrix.toolchain }} check --workspace --all-targets --all-features
+          cargo +${{ matrix.toolchain }} check -p dxn-signalr-client --test e2e --all-features
 
   wasm:
     name: quality / wasm (${{ matrix.mode }})
@@ -113,9 +112,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: wasm-${{ matrix.mode }}-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: wasm-${{ matrix.mode }}-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Check WASM feature mode
-        run: cargo +1.97.0 check --target wasm32-unknown-unknown ${{ matrix.feature_args }}
+        run: cargo +1.97.0 check --workspace --target wasm32-unknown-unknown ${{ matrix.feature_args }} --lib
 
   unit-contract:
     name: quality / unit-contract (${{ matrix.protocol }})
@@ -142,9 +141,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: tests-${{ matrix.protocol }}-${{ hashFiles('Cargo.toml') }}
+          key: tests-${{ matrix.protocol }}-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml') }}
       - name: Run service-independent unit and contract tests
-        run: cargo +1.97.0 test ${{ matrix.feature_args }}
+        run: cargo +1.97.0 test --workspace ${{ matrix.feature_args }}
 
   android:
     name: quality / android (cargo ndk)
@@ -163,13 +162,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: android-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: android-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Check the library and the end-to-end binary for Android
         run: |
-          cargo +1.97.0 ndk -t arm64-v8a -t x86_64 -P 24 check --lib
-          cargo +1.97.0 ndk -t arm64-v8a -t x86_64 -P 24 check --lib --test e2e --all-features
+          cargo +1.97.0 ndk -t arm64-v8a -t x86_64 -P 24 check -p dxn-signalr-client --lib
+          cargo +1.97.0 ndk -t arm64-v8a -t x86_64 -P 24 check -p dxn-signalr-client --lib --test e2e --all-features
 
   ios:
     name: quality / ios (${{ matrix.target }})
@@ -192,11 +191,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ios-${{ matrix.target }}-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: ios-${{ matrix.target }}-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Check the library and the end-to-end binary for iOS
         run: |
-          cargo +1.97.0 check --lib --target ${{ matrix.target }}
-          cargo +1.97.0 check --lib --test e2e --all-features --target ${{ matrix.target }}
+          cargo +1.97.0 check -p dxn-signalr-client --lib --target ${{ matrix.target }}
+          cargo +1.97.0 check -p dxn-signalr-client --lib --test e2e --all-features --target ${{ matrix.target }}
 
   threaded-wasm:
     name: quality / threaded-wasm
@@ -212,7 +211,7 @@ jobs:
       - name: Install the pinned nightly with rust-src
         run: rustup toolchain install nightly-2026-06-23 --profile minimal --component rust-src --target wasm32-unknown-unknown
       - name: Check the library for multithreaded browser WASM
-        run: cargo +nightly-2026-06-23 check --lib --target wasm32-unknown-unknown --all-features -Z build-std=std,panic_abort
+        run: cargo +nightly-2026-06-23 check -p dxn-signalr-client --lib --target wasm32-unknown-unknown --all-features -Z build-std=std,panic_abort
 
   platform:
     name: quality / platform
@@ -238,7 +237,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: platform-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml') }}
+          key: platform-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Verify dependency graphs, gating, and mobile and threaded builds
@@ -264,7 +263,7 @@ jobs:
       - name: Install pinned Rust
         run: rustup toolchain install 1.97.0 --profile minimal
       - name: Build public documentation with warnings denied
-        run: cargo +1.97.0 doc --all-features --no-deps
+        run: cargo +1.97.0 doc --workspace --all-features --no-deps
 
   dependency-security:
     name: quality / dependency-security
@@ -311,7 +310,7 @@ jobs:
             ~/.cargo/git
             target
             artifacts-temp/tools
-          key: contracts-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml', 'tests/wasm-fixture/Cargo.toml') }}
+          key: contracts-${{ hashFiles('Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml', 'tests/wasm-fixture/Cargo.toml') }}
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: tools-node/package.json

@@ -7,7 +7,7 @@ namespace dXn.SignalR.E2E.Tests.Contracts;
 public sealed class WasmGatingTests(AspireEnvironment environment)
 {
   const string _browserOnlyMessage =
-    "dxn-signalr supports browser WASM (wasm32-unknown-unknown) as its only wasm target";
+    "dxn-signalr-client supports browser WASM (wasm32-unknown-unknown) as its only wasm target";
 
   [Theory]
   [Trait("Category", "Platform")]
@@ -16,7 +16,7 @@ public sealed class WasmGatingTests(AspireEnvironment environment)
   [InlineData("all-features")]
   public async Task WasiBuildFailsWithTheBrowserOnlyMessage(string features)
   {
-    List<string> arguments = ["check", "--lib", "--target", "wasm32-wasip1", "--message-format=short"];
+    List<string> arguments = ["check", "-p", "dxn-signalr-client", "--lib", "--target", "wasm32-wasip1", "--message-format=short"];
     if(features == "all-features")
     {
       arguments.Add("--all-features");
@@ -35,7 +35,7 @@ public sealed class WasmGatingTests(AspireEnvironment environment)
                                    .Where(line => line.Contains("error: could not compile", StringComparison.Ordinal))
                                    .ToArray();
     Assert.Single(failingCrates);
-    Assert.Contains("`dxn-signalr`", failingCrates[0], StringComparison.Ordinal);
+    Assert.Contains("`dxn-signalr-client`", failingCrates[0], StringComparison.Ordinal);
   }
 
   [Fact]
@@ -44,7 +44,9 @@ public sealed class WasmGatingTests(AspireEnvironment environment)
   public async Task LibraryUsesOneNativeBrowserCfgFamily()
   {
     IReadOnlyList<string> files = await RepositoryFiles.ListAsync(environment.RepositoryRoot);
-    string[] mixed = files.Where(file => file.StartsWith("src/", StringComparison.Ordinal) && file.EndsWith(".rs", StringComparison.Ordinal))
+    string[] mixed = files.Where(file => file.StartsWith("crates/", StringComparison.Ordinal)
+                                         && file.Contains("/src/", StringComparison.Ordinal)
+                                         && file.EndsWith(".rs", StringComparison.Ordinal))
                           .Where(file => File.ReadAllText(Path.Combine(environment.RepositoryRoot, file))
                                              .Contains("target_family", StringComparison.Ordinal))
                           .ToArray();

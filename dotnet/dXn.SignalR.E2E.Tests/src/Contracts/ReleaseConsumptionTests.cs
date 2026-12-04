@@ -85,7 +85,7 @@ public sealed partial class ReleaseConsumptionTests(AspireEnvironment environmen
     AssertMatches(
       "README.md ## Installation",
       installation,
-      @"(?m)^dxn-signalr = \{ git = ""https://github\.com/dXnSix/dXn\.SignalR"", tag = ""v\d+\.\d+\.\d+"", features = \[""messagepack""\] \}$");
+      @"(?m)^dxn-signalr-client = \{ git = ""https://github\.com/dXnSix/dXn\.SignalR"", tag = ""v\d+\.\d+\.\d+"", features = \[""messagepack""\] \}$");
 
     string skill = ReadText(Path.Combine(".claude", "skills", "dxn-signalr", "SKILL.md"));
     AssertNotMatches("SKILL.md", skill, @"(?i)\b(git or path|by path)\b");
@@ -100,7 +100,7 @@ public sealed partial class ReleaseConsumptionTests(AspireEnvironment environmen
     Assert.False(match.Success, $"{name} contains prohibited contract pattern {pattern}: '{match.Value}'");
   }
 
-  /// <summary>A `dxn-signalr = { … }` dependency, at the start of a line or inline in prose.</summary>
-  [GeneratedRegex(@"dxn-signalr = \{[^}\n]*\}")]
+  /// <summary>A `dxn-signalr-client = { … }` (or `dxn-signalr = { … }`) dependency, at the start of a line or inline in prose.</summary>
+  [GeneratedRegex(@"dxn-signalr(?:-client)? = \{[^}\n]*\}")]
   private static partial Regex DependencySnippet();
 }

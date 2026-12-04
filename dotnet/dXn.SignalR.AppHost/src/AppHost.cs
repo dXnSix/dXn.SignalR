@@ -123,7 +123,7 @@ if(builder.Configuration.GetValue("Fixture:Enabled", true))
       Path.Combine(repositoryRoot, "tools-node", "wasm-host"))
     .WaitForCompletion(fixtureBindgen);
 
-  // Opt-in threaded (atomics) fixture with RayX's flags, served cross-origin isolated (COOP/COEP)
+  // Opt-in threaded (atomics) fixture, served cross-origin isolated (COOP/COEP)
   // on the fixture host's `isolated` endpoint.
   if(builder.Configuration.GetValue("Fixture:Threads", false))
   {

@@ -40,7 +40,7 @@ public sealed partial class ManifestHygieneTests(AspireEnvironment environment)
     }
 
     HashSet<string> graph = await Cargo.NormalGraphAsync(environment.RepositoryRoot, [.. arguments]);
-    Assert.Contains("dxn-signalr", graph);
+    Assert.Contains("dxn-signalr-client", graph);
     string[] present = [.. _devOnlyOrDead.Where(graph.Contains)];
     Assert.Empty(present);
   }
@@ -50,8 +50,8 @@ public sealed partial class ManifestHygieneTests(AspireEnvironment environment)
   [Trait("Case", "manifest-hygiene")]
   public void NeverCompiledWasmTestsAreDeleted() =>
     Assert.False(
-      File.Exists(Path.Combine(environment.RepositoryRoot, "src", "tests", "tests_wasm.rs")),
-      "src/tests/tests_wasm.rs must not exist");
+      File.Exists(Path.Combine(environment.RepositoryRoot, "crates", "dxn-signalr-client", "src", "tests", "tests_wasm.rs")),
+      "crates/dxn-signalr-client/src/tests/tests_wasm.rs must not exist");
 
   [Fact]
   [Trait("Category", "Platform")]
@@ -61,7 +61,7 @@ public sealed partial class ManifestHygieneTests(AspireEnvironment environment)
     JsonElement package = await Cargo.PackageAsync(environment.RepositoryRoot);
     JsonElement library = package.GetProperty("targets")
                                  .EnumerateArray()
-                                 .Single(target => target.GetProperty("name").GetString() == "dxn_signalr");
+                                 .Single(target => target.GetProperty("name").GetString() == "dxn_signalr_client");
     Assert.Equal(["rlib"], library.GetProperty("crate_types").EnumerateArray().Select(type => type.GetString()));
 
     JsonElement fixture = await Cargo.PackageAsync(environment.RepositoryRoot, "tests/wasm-fixture/Cargo.toml");
@@ -94,7 +94,7 @@ public sealed partial class ManifestHygieneTests(AspireEnvironment environment)
     // Resolved over normal edges only (dev-dependencies excluded), across all features.
     string features = await Cargo.RunAsync(
                         environment.RepositoryRoot,
-                        ["tree", "-e", "normal,features", "-i", "tokio", "--all-features", "--prefix", "none"]);
+                        ["tree", "-p", "dxn-signalr-client", "-e", "normal,features", "-i", "tokio", "--all-features", "--prefix", "none"]);
     HashSet<string> resolved = TokioFeature()
                                .Matches(features)
                                .Select(match => match.Groups["feature"].Value)

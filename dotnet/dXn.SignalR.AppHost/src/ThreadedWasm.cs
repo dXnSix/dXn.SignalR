@@ -1,15 +1,15 @@
 namespace dXn.SignalR.AppHost;
 
 /// <summary>
-/// The multithreaded (atomics) browser WASM build RayX ships, reproduced for the fixture and the
-/// threaded platform case. The flags mirror RayX <c>xtask/src/wasm.rs</c>.
+/// The multithreaded (atomics) browser WASM build, reproduced for the fixture and the
+/// threaded platform case.
 /// </summary>
 public static class ThreadedWasm
 {
   /// <summary>The pinned nightly toolchain (needs the <c>rust-src</c> component and the wasm target).</summary>
   public const string Toolchain = "nightly-2026-06-23";
 
-  /// <summary>RayX's threaded <c>RUSTFLAGS</c>: atomics, shared imported memory and TLS exports.</summary>
+  /// <summary>Threaded <c>RUSTFLAGS</c>: atomics, shared imported memory and TLS exports.</summary>
   public const string RustFlags =
     "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory "
     + "-C link-arg=--import-memory -C link-arg=--max-memory=2147483648 -C link-arg=--export=__heap_base "

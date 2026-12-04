@@ -6,7 +6,7 @@ Full chapter: [Reconnection](../../../../docs/07-reconnection.md).
 
 ```rust
 use std::{sync::Arc, time::Duration};
-use dxn_signalr::{DefaultRetryPolicy, ExponentialBackoffPolicy, ReconnectionConfig};
+use dxn_signalr_client::{DefaultRetryPolicy, ExponentialBackoffPolicy, ReconnectionConfig};
 
 c.with_reconnection_policy(ReconnectionConfig { policy: Arc::new(DefaultRetryPolicy) });
 c.with_reconnection_policy(ReconnectionConfig {
@@ -44,7 +44,7 @@ A `DisconnectionHandler` disables automatic reconnect; it is called on every dro
 close.
 
 ```rust
-use dxn_signalr::{DisconnectionHandler, ReconnectionHandler};
+use dxn_signalr_client::{DisconnectionHandler, ReconnectionHandler};
 
 struct Reconnector;
 impl DisconnectionHandler for Reconnector {
@@ -98,7 +98,7 @@ let client = SignalRClient::connect_with("host", "hub", move |c| {
   (`on_reconnecting`) or handler reconnects with a fresh negotiate and new id, or `on_closed`.
 - Disabled by `skip_negotiation()` (with a warning). A paused stateful connection resumes on
   `resume()`.
-- Trace a resume with `RUST_LOG=dxn_signalr::stateful=debug` (payload-free sequencing records;
+- Trace a resume with `RUST_LOG=dxn_signalr_client::stateful=debug` (payload-free sequencing records;
   see the Logging section of [troubleshooting](troubleshooting.md)).
 
 ## Choosing

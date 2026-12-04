@@ -46,7 +46,7 @@ The runtime needs IO and time drivers and must outlive the client. The crate ena
   `Cross-Origin-Embedder-Policy: require-corp`), nightly with `rust-src`,
   `-Z build-std=std,panic_abort`, and RUSTFLAGS with `+atomics,+bulk-memory,+mutable-globals`,
   shared imported memory and the TLS exports (the exact tested set is `ThreadedWasm.RustFlags` in
-  `dotnet/dXn.SignalR.AppHost/src/ThreadedWasm.cs`, mirroring RayX's xtask). Binary frames are
+  `dotnet/dXn.SignalR.AppHost/src/ThreadedWasm.cs`). Binary frames are
   copied out of shared memory before send. Keep the client on the thread that connected.
 
 ## Android
@@ -58,7 +58,7 @@ Pick one:
    depend on `org.rustls:rustls-platform-verifier` at the `rustls-platform-verifier-android`
    version in `Cargo.lock` (docs/09 has the Gradle snippet), keep
    `-keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }`, and call
-   `dxn_signalr::tls::android::init_with_env(env, context)` once with the JNI env (`jni` 0.22) and
+   `dxn_signalr_client::tls::android::init_with_env(env, context)` once with the JNI env (`jni` 0.22) and
    an Android `Context` before the first secure connection (`JNI_OnLoad` has no `Context`;
    `init_with_refs`/`init_with_runtime` are also re-exported). It trusts system and user CAs
    (`AndroidCAStore`), **not** the app's network security config: install a private CA on the

@@ -8,7 +8,7 @@ namespace dXn.SignalR.AppHost;
 /// </summary>
 /// <remarks>
 /// The CLI version must match the fixture's resolved <c>wasm-bindgen</c> crate exactly, and other
-/// RayX repositories pin different versions, so the CLI is installed per version under the
+/// repositories may pin different versions, so the CLI is installed per version under the
 /// repository's ignored <c>artifacts-temp/tools</c> directory instead of using the machine-wide tool.
 /// </remarks>
 public static class WasmBindgenToolchain

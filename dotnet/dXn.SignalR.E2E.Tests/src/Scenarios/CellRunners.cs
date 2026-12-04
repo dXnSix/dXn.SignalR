@@ -226,7 +226,7 @@ public static class NativeE2EBinary
   public static ProcessCommand BuildCommand(string repositoryRoot, string provider) =>
     new(
       "cargo",
-      ["test", "--test", "e2e", .. TlsProvider.HostFeatures(provider), "--no-run", "--message-format=json"],
+      ["test", "-p", "dxn-signalr-client", "--test", "e2e", .. TlsProvider.HostFeatures(provider), "--no-run", "--message-format=json"],
       repositoryRoot)
     {
       Environment = TlsProvider.TargetEnvironment(repositoryRoot, "target", provider)

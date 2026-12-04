@@ -16,9 +16,9 @@ SignalR separates the transport (WebSockets, Server-Sent Events or Long Polling)
 | Transports | all three | WebSockets and Long Polling (Server-Sent Events carry text only) |
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-async fn connect() -> Result<SignalRClient, dxn_signalr::Error> {
+async fn connect() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::connect_with("localhost", "chat", |c| {
         c.with_messagepack_protocol();
     })

@@ -133,7 +133,7 @@ public sealed class AndroidCellRunner : ICellRunner
   public static ProcessCommand BuildCommand(string repositoryRoot, string provider = TlsProvider.Ring) =>
     new(
       "cargo",
-      ["ndk", "-t", "x86_64", "-P", "24", "test", "--test", "e2e", .. TlsProvider.AndroidFeatures(provider), "--no-run"],
+      ["ndk", "-t", "x86_64", "-P", "24", "test", "-p", "dxn-signalr-client", "--test", "e2e", .. TlsProvider.AndroidFeatures(provider), "--no-run"],
       repositoryRoot)
     {
       Environment = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -373,7 +373,7 @@ public sealed class IosCellRunner : ICellRunner
   public static ProcessCommand BuildCommand(string repositoryRoot, string provider = TlsProvider.Ring) =>
     new(
       "cargo",
-      ["test", "--test", "e2e", .. TlsProvider.HostFeatures(provider), "--target", RustTarget, "--no-run", "--message-format=json"],
+      ["test", "-p", "dxn-signalr-client", "--test", "e2e", .. TlsProvider.HostFeatures(provider), "--target", RustTarget, "--no-run", "--message-format=json"],
       repositoryRoot)
     {
       Environment = TlsProvider.TargetEnvironment(repositoryRoot, "target", provider)

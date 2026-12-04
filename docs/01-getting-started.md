@@ -27,13 +27,13 @@ release tag, the latest one on the [Releases page](https://github.com/dXnSix/dXn
 
 ```toml
 [dependencies]
-dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
 ```
 
 `Cargo.lock` records the tagged commit; to upgrade, change the tag. [Releasing](releasing.md)
 explains how releases are cut and versioned.
 
-The package is `dxn-signalr`; Rust code imports it as `dxn_signalr`.
+The package is `dxn-signalr`; Rust code imports it as `dxn_signalr_client`.
 
 You will also want `serde` (with `derive`) for your message types, `futures` for `StreamExt` on
 server streams, and, natively, `tokio` with a runtime:
@@ -63,7 +63,7 @@ Browsers ignore the TLS features and always use the browser's TLS. See [TLS](08-
 
 ```toml
 # MessagePack, plus bundled roots for Android without JVM setup:
-dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack", "tls-webpki-roots"] }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack", "tls-webpki-roots"] }
 ```
 
 ### Toolchain
@@ -79,10 +79,10 @@ The server below is any ASP.NET Core hub mapped at `/chat` with a `Send(string u
 method that broadcasts `ReceiveMessage(user, text)` to every client.
 
 ```rust
-use dxn_signalr::{CallbackHandler, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, SignalRClient};
 
 #[tokio::main]
-async fn main() -> Result<(), dxn_signalr::Error> {
+async fn main() -> Result<(), dxn_signalr_client::Error> {
     let mut client = SignalRClient::connect_with("localhost", "chat", |c| {
         c.unsecure(); // http/ws; the default is https/wss
         c.with_port(5000);
@@ -118,7 +118,7 @@ What happens in `connect_with`:
    (WebSockets, Server-Sent Events or Long Polling, in the server's order).
 3. It starts that transport, sends the SignalR handshake, and waits for the answer (15 seconds by
    default).
-4. It returns a connected `SignalRClient`, or an `Err(dxn_signalr::Error)` whose `kind()` says
+4. It returns a connected `SignalRClient`, or an `Err(dxn_signalr_client::Error)` whose `kind()` says
    which step failed (see [Errors and logging](11-errors-and-logging.md)).
 
 `connect("localhost", "chat")` is the same with the default configuration: `https`, port 443, JSON,
@@ -130,7 +130,7 @@ In the browser, the same API runs on the JavaScript event loop. Spawn the async 
 `wasm_bindgen_futures::spawn_local`:
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(start)]

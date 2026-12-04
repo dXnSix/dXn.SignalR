@@ -14,9 +14,9 @@ The client implements all three SignalR transports on every target. After negoti
 | Long Polling | JSON and MessagePack | no (inherent) | no |
 
 ```rust
-use dxn_signalr::{SignalRClient, Transports};
+use dxn_signalr_client::{SignalRClient, Transports};
 
-fn no_sse() -> Result<SignalRClient, dxn_signalr::Error> {
+fn no_sse() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("localhost", "chat", |c| {
         c.with_transports(Transports::WEB_SOCKETS | Transports::LONG_POLLING);
     })
@@ -32,7 +32,7 @@ Negotiation keeps the transports in your set that carry the hub protocol's trans
 When one transport was tried, its own error is returned. When several were tried, or none could be, the start fails with `ErrorKind::TransportUnavailable`. `attempts()` lists every transport with why it was skipped or failed, and the message names each reason, for example `the server offers no transport this client can use (LongPolling: the transport is disabled by the client)`.
 
 ```rust
-use dxn_signalr::{ErrorKind, SignalRClient};
+use dxn_signalr_client::{ErrorKind, SignalRClient};
 
 async fn why_no_transport(client: &SignalRClient) {
     if let Err(error) = client.start().await {
@@ -61,9 +61,9 @@ Long Polling sends no keep-alive Pings, runs no server timeout and sends no Ping
 
 ```rust
 use std::time::Duration;
-use dxn_signalr::{SignalRClient, Transports};
+use dxn_signalr_client::{SignalRClient, Transports};
 
-fn polling() -> Result<SignalRClient, dxn_signalr::Error> {
+fn polling() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("localhost", "chat", |c| {
         c.with_transports(Transports::LONG_POLLING);
         c.with_long_polling_timeout(Duration::from_secs(60));
@@ -78,9 +78,9 @@ One `GET` with `Accept: text/event-stream` stays open and every event carries on
 Unlike Long Polling, Server-Sent Events use the keep-alive Pings and the server timeout, as WebSockets do.
 
 ```rust
-use dxn_signalr::{SignalRClient, Transports};
+use dxn_signalr_client::{SignalRClient, Transports};
 
-fn sse() -> Result<SignalRClient, dxn_signalr::Error> {
+fn sse() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("localhost", "chat", |c| {
         c.with_transports(Transports::SERVER_SENT_EVENTS);
     })
@@ -100,9 +100,9 @@ Native clients choose the HTTP version as the .NET client does, with `with_http_
 | `Http3Preferred` (feature `http3`) | HTTP/3 when QUIC connects within half the connect timeout, else as `Auto` | as `Auto` |
 
 ```rust
-use dxn_signalr::{HttpVersion, SignalRClient};
+use dxn_signalr_client::{HttpVersion, SignalRClient};
 
-fn h2() -> Result<SignalRClient, dxn_signalr::Error> {
+fn h2() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("hub.example.com", "chat", |c| {
         c.with_http_version(HttpVersion::Http2);
     })

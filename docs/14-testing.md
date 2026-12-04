@@ -177,7 +177,7 @@ and WebKit are excluded (Playwright offers CDP only for Chromium). The cell boun
 
 `stateful-resume-stress` gives five fresh stateful connections 100 transport aborts each, every
 abort followed by an invocation and a short stream, and fails on any operation slower than 20 s.
-Its Rust cells log the `dxn_signalr::stateful=debug` sequence trace into the cell output; in
+Its Rust cells log the `dxn_signalr_client::stateful=debug` sequence trace into the cell output; in
 Chromium the fixture keeps the last 400 trace records and returns them with a failure.
 
 `soak-chaos` runs mixed concurrent traffic (invocations with results, sends, server streams,
@@ -233,7 +233,7 @@ plus the Aspire resource logs (and an Android logcat excerpt) to `artifacts-temp
   user-interactive QoS class, and a cell whose test already reported its single pass is accepted
   when `simctl spawn` itself does not exit. Such events are recorded in
   `artifacts-temp/e2e/runner-notes.log`.
-- Rust cells run with `--nocapture` and `RUST_LOG=dxn_signalr=info`. The end-to-end binaries use
+- Rust cells run with `--nocapture` and `RUST_LOG=dxn_signalr_client=info`. The end-to-end binaries use
   the default TLS features plus `messagepack`, `proxy-pac` and `http3`; the Android binary adds
   `tls-webpki-roots` and verifies with webpki.
 
@@ -363,9 +363,6 @@ upload bounded, redacted diagnostics only after failures. Nothing runs on a sche
   and `CHANGELOG.md`, so it runs only `quality / rustfmt` and `quality / clippy`; every other
   Quality job and every End-to-end job is skipped by a job-level condition.
 
-Pushes that only change the AgentX epic state and memory (`.agentx/**`) start no Quality or
-End-to-end run.
-
 Quality checks:
 
 - `quality / rustfmt`
@@ -411,8 +408,7 @@ Performance check:
 
 ## Consumer conformance gates
 
-Consumers can run selected cells against this repository. RayX.GameX's dependency-conformance gate
-runs:
+Consumers can run selected cells against this repository, for example:
 
 ```bash
 DXN_SIGNALR_E2E_TARGETS=chromium DXN_SIGNALR_E2E_SCENARIOS=ordinary-reconnect,stateful-reconnect dotnet test dotnet/dXn.SignalR.E2E.Tests --filter Category=E2E

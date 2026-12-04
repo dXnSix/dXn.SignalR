@@ -134,7 +134,7 @@ public sealed class AndroidAppRunnerTests
       ["DXN_SIGNALR_E2E_PROXY_CREDENTIALS"] = "dxn:secret",
       ["DXN_SIGNALR_E2E_PROXY_URL"] = "http://10.0.2.2:6000",
       ["DXN_SIGNALR_E2E_TLS_CA_PEM_BASE64"] = "Y2E=",
-      ["RUST_LOG"] = "dxn_signalr=info"
+      ["RUST_LOG"] = "dxn_signalr_client=info"
     });
     Assert.Equal(
       ["DXN_SIGNALR_E2E_PROXY_URL", "DXN_SIGNALR_E2E_SERVICE_URL", "DXN_SIGNALR_E2E_TLS_CA_PEM_BASE64", "RUST_LOG"],

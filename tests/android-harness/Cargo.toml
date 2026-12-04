@@ -12,12 +12,12 @@ crate-type = ["cdylib"]
 
 [features]
 default = ["tls-ring"]
-tls-ring = ["dxn-signalr/tls-ring"]
-tls-aws-lc-rs = ["dxn-signalr/tls-aws-lc-rs"]
+tls-ring = ["dxn-signalr-client/tls-ring"]
+tls-aws-lc-rs = ["dxn-signalr-client/tls-aws-lc-rs"]
 
 [dependencies]
 # The platform verifier only: the device trusts the run's CA as a user CA, which the app installs.
-dxn-signalr = { path = "../..", default-features = false, features = ["messagepack", "proxy-pac", "tls-platform-verifier"] }
+dxn-signalr-client = { path = "../../crates/dxn-signalr-client", default-features = false, features = ["messagepack", "proxy-pac", "tls-platform-verifier"] }
 dxn-signalr-e2e-scenarios = { path = "../e2e-scenarios", features = ["messagepack"] }
 jni = { version = "0.22", default-features = false }
 # The client's and the scenario's log in logcat (tag `dxn-signalr`), which a failing cell's

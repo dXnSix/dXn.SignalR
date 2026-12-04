@@ -7,7 +7,7 @@ Full chapters: [Getting started](../../../../docs/01-getting-started.md),
 
 ```toml
 [dependencies]
-dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack"] }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack"] }
 # pin the latest release tag; releases are git tags only, never a registry
 futures = "0.3"                                         # StreamExt for server streams
 serde = { version = "1", features = ["derive"] }
@@ -31,7 +31,7 @@ without TLS features gives a plaintext-only native client. Browsers ignore TLS f
 ## Connecting
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
 // https://api.example.com/hubs/chat, JSON, no auth, no reconnection
 let client = SignalRClient::connect("api.example.com", "hubs/chat").await?;
@@ -45,7 +45,7 @@ let mut client = SignalRClient::connect_with("localhost", "hubs/chat", |c| {
 ```
 
 - Signatures: `connect(&str, &str)` and `connect_with(&str, &str, impl FnMut(&mut ConnectionConfiguration))`,
-  both `async` returning `Result<SignalRClient, dxn_signalr::Error>`; they are
+  both `async` returning `Result<SignalRClient, dxn_signalr_client::Error>`; they are
   `SignalRClient::new(&str, &str, impl FnOnce(&mut ConnectionConfiguration))` (sync, no I/O) plus
   `start().await`. Use `new` + register + `start` when the hub sends from `OnConnectedAsync`.
 - Hub URL: `{https|http}://{domain}[:{port}]/{hub}`. `domain` is a host or IP only. `hub` may have

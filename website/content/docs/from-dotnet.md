@@ -20,7 +20,7 @@ var sum = await connection.InvokeAsync<int>("Add", 2, 3);
 
 ```rust
 use std::sync::Arc;
-use dxn_signalr::{DefaultRetryPolicy, ReconnectionConfig, SignalRClient};
+use dxn_signalr_client::{DefaultRetryPolicy, ReconnectionConfig, SignalRClient};
 
 let mut client = SignalRClient::new("localhost", "chat", |c| {
     c.unsecure();
@@ -88,13 +88,13 @@ let sum: i32 = client
 | `IRetryPolicy.NextRetryDelay(RetryContext)` | `ReconnectionPolicy::next_retry_delay_with(&RetryContext)` |
 | `WithStatefulReconnect()` | `with_stateful_reconnect(StatefulReconnectConfig::new(bytes)?)` |
 | `AddJsonProtocol` options | none: your Serde types decide the wire shape. See [Hub protocols](./hub-protocols.md). |
-| `ILogger` | the `log` facade, target `dxn_signalr` |
+| `ILogger` | the `log` facade, target `dxn_signalr_client` |
 
 ## Where the Rust client differs
 
 - **Calls take `&mut self`.** To run calls concurrently, clone the client. Clones share one connection. See [Calling the hub](./calling-the-hub.md#concurrency-and-clones).
 - **Method names are strings and arguments are positional.** There is no generated proxy. Serde types are the contract.
-- **Errors are one type.** Every failure is a `dxn_signalr::Error` with an `ErrorKind`, not a family of exception classes. See [Errors](./errors.md).
+- **Errors are one type.** Every failure is a `dxn_signalr_client::Error` with an `ErrorKind`, not a family of exception classes. See [Errors](./errors.md).
 - **No per-call cancellation token.** Dropping a stream cancels it; for everything else, race the future against a timer.
 - **The default scheme is `https`.** `new("localhost", "chat", ...)` means `https://localhost/chat`.
 - **Reconnection is off by default**, as in .NET, and stateful reconnect is opt-in.

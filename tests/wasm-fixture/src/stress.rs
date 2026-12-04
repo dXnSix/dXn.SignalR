@@ -8,7 +8,7 @@ use std::{collections::VecDeque, future::Future, sync::Mutex};
 
 use futures::{future::Either, StreamExt};
 use gloo_timers::future::TimeoutFuture;
-use dxn_signalr::{CallbackHandler, ConnectionStatus, SignalRClient, StatefulReconnectConfig};
+use dxn_signalr_client::{CallbackHandler, ConnectionStatus, SignalRClient, StatefulReconnectConfig};
 use wasm_bindgen::prelude::*;
 
 type Outcome = Result<(), String>;

@@ -24,7 +24,7 @@ pub extern "system" fn Java_dev_dxn_signalr_e2e_Harness_initialize<'local>(
 ) -> JString<'local> {
     unowned
         .with_env(|env| -> Result<_, jni::errors::Error> {
-            let outcome = match dxn_signalr::tls::android::init_with_env(env, context) {
+            let outcome = match dxn_signalr_client::tls::android::init_with_env(env, context) {
                 Ok(()) => "ok".to_string(),
                 Err(error) => error.to_string(),
             };
@@ -64,7 +64,7 @@ fn run(name: &str, protocol: &str, environment: &str) -> String {
         }
     }
     // As `RUST_LOG` selects for the other Rust cells (the runner's filter for the scenario).
-    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "dxn_signalr=info".to_string());
+    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "dxn_signalr_client=info".to_string());
     android_logger::init_once(
         android_logger::Config::default()
             .with_tag("dxn-signalr")

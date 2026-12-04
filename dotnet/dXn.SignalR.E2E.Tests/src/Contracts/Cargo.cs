@@ -40,32 +40,52 @@ public static partial class Cargo
       },
       TimeSpan.FromMinutes(20));
 
-  /// <summary>Lists the package names in the library's normal (non-dev) dependency graph.</summary>
+  /// <summary>Lists the package names in the client crate's normal (non-dev) dependency graph.</summary>
   /// <param name="repositoryRoot">The repository root.</param>
   /// <param name="extraArguments">Target and feature arguments.</param>
   /// <returns>The package names.</returns>
   public static async Task<HashSet<string>> NormalGraphAsync(string repositoryRoot, params string[] extraArguments)
   {
+    string[] packageArgs = extraArguments.Contains("-p", StringComparer.Ordinal)
+      ? []
+      : ["-p", "dxn-signalr-client"];
     string output = await RunAsync(
                       repositoryRoot,
-                      ["tree", "-e", "normal", "--prefix", "none", "--format", "{p}", .. extraArguments]);
+                      ["tree", .. packageArgs, "-e", "normal", "--prefix", "none", "--format", "{p}", .. extraArguments]);
     return PackageLine()
            .Matches(output)
            .Select(match => match.Groups["name"].Value)
            .ToHashSet(StringComparer.Ordinal);
   }
 
-  /// <summary>Reads <c>cargo metadata --no-deps</c> for the root package.</summary>
+  /// <summary>Reads <c>cargo metadata --no-deps</c> for a package (defaults to <c>dxn-signalr-client</c>).</summary>
   /// <param name="repositoryRoot">The repository root.</param>
   /// <param name="manifest">The manifest path relative to the root.</param>
+  /// <param name="packageName">Optional workspace package name when <paramref name="manifest"/> is a virtual workspace.</param>
   /// <returns>The package element (cloned).</returns>
-  public static async Task<JsonElement> PackageAsync(string repositoryRoot, string manifest = "Cargo.toml")
+  public static async Task<JsonElement> PackageAsync(
+    string repositoryRoot,
+    string manifest = "Cargo.toml",
+    string? packageName = null)
   {
     string output = await RunAsync(
                       repositoryRoot,
                       ["metadata", "--no-deps", "--format-version", "1", "--manifest-path", manifest]);
     using JsonDocument document = JsonDocument.Parse(output);
-    return document.RootElement.GetProperty("packages")[0].Clone();
+    JsonElement packages = document.RootElement.GetProperty("packages");
+    string? targetName = packageName ?? (manifest == "Cargo.toml" ? "dxn-signalr-client" : null);
+    if(targetName is not null)
+    {
+      foreach(JsonElement package in packages.EnumerateArray())
+      {
+        if(package.GetProperty("name").GetString() == targetName)
+        {
+          return package.Clone();
+        }
+      }
+    }
+
+    return packages[0].Clone();
   }
 
   [GeneratedRegex(@"(?m)^(?<name>[A-Za-z0-9_\-]+) v\d")]

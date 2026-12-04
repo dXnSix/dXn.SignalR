@@ -3,7 +3,7 @@
 // Every other scenario is compiled too but only the app's scenarios are called here.
 #![allow(dead_code, unused_imports, unused_macros)]
 
-#[path = "../../e2e/main.rs"]
+#[path = "../../../crates/dxn-signalr-client/tests/e2e/main.rs"]
 mod scenarios;
 
 // The scenario modules refer to `crate::support` and to each other as crate-root modules, as in the

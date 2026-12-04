@@ -16,7 +16,7 @@ A browser crate is a `cdylib` that depends on `dxn-signalr` and wasm-bindgen.
 crate-type = ["cdylib"]
 
 [dependencies]
-dxn-signalr = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 console_error_panic_hook = "0.1"
@@ -47,7 +47,7 @@ wasm-bindgen --target web --out-dir pkg target/wasm32-unknown-unknown/release/my
 Drive the client from `wasm_bindgen_futures::spawn_local`. The client is `!Send`, so keep it on the thread or worker that created it and use one client per thread or worker.
 
 ```rust
-use dxn_signalr::{CallbackHandler, SignalRClient};
+use dxn_signalr_client::{CallbackHandler, SignalRClient};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(start)]
@@ -80,7 +80,7 @@ pub fn start() {
 }
 ```
 
-The crate logs through the `log` facade under the `dxn_signalr` target. `console_log` sends it to the browser console. `InvocationContext::spawn` maps to `spawn_local` in the browser.
+The crate logs through the `log` facade under the `dxn_signalr_client` target. `console_log` sends it to the browser console. `InvocationContext::spawn` maps to `spawn_local` in the browser.
 
 :::warning No Tokio in the browser
 `tokio::time::timeout`, `tokio::spawn` and `#[tokio::main]` do not run on `wasm32-unknown-unknown`. Use `wasm_bindgen_futures::spawn_local` and `gloo-timers`. The [cookbook](./cookbook.md#time-out-a-call-in-the-browser) has a timeout recipe.

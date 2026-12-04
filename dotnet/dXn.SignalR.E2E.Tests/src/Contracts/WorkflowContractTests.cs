@@ -167,39 +167,40 @@ public sealed partial class WorkflowContractTests(AspireEnvironment environment)
     Dictionary<string, string[]> required = new(StringComparer.Ordinal)
     {
       ["rustfmt"] = [@"runs-on: ubuntu-latest", @"cargo \+1\.97\.0 fmt --all --check"],
-      ["clippy"] = [@"runs-on: ubuntu-latest", @"clippy --all-targets --test e2e --all-features -- -D warnings"],
+      ["clippy"] = [@"runs-on: ubuntu-latest", @"clippy --workspace --all-targets --all-features -- -D warnings", @"clippy -p dxn-signalr-client --test e2e --all-features -- -D warnings"],
       ["native"] =
       [
         @"runs-on: \$\{\{ matrix\.os \}\}",
         @"os: \[ubuntu-latest, windows-latest, macos-latest\]",
         @"toolchain: \[1\.97\.0, stable\]",
-        @"check --all-targets --test e2e --all-features"
+        @"check --workspace --all-targets --all-features",
+        @"check -p dxn-signalr-client --test e2e --all-features"
       ],
       ["wasm"] =
       [
         @"runs-on: ubuntu-latest",
         "mode: default",
         "mode: all-features",
-        @"cargo \+1\.97\.0 check --target wasm32-unknown-unknown \$\{\{ matrix\.feature_args \}\}"
+        @"cargo \+1\.97\.0 check --workspace --target wasm32-unknown-unknown \$\{\{ matrix\.feature_args \}\} --lib"
       ],
       ["unit-contract"] =
       [
         @"runs-on: ubuntu-latest",
         "--no-default-features",
         "--all-features",
-        @"cargo \+1\.97\.0 test \$\{\{ matrix\.feature_args \}\}"
+        @"cargo \+1\.97\.0 test --workspace \$\{\{ matrix\.feature_args \}\}"
       ],
       ["android"] =
       [
         @"runs-on: ubuntu-latest",
         @"cargo install cargo-ndk --version 4\.1\.2 --locked",
-        @"cargo \+1\.97\.0 ndk -t arm64-v8a -t x86_64 -P 24 check --lib"
+        @"cargo \+1\.97\.0 ndk -t arm64-v8a -t x86_64 -P 24 check -p dxn-signalr-client --lib"
       ],
       ["ios"] =
       [
         @"runs-on: macos-latest",
         @"target: \[aarch64-apple-ios, aarch64-apple-ios-sim\]",
-        @"cargo \+1\.97\.0 check --lib --test e2e --all-features --target \$\{\{ matrix\.target \}\}"
+        @"cargo \+1\.97\.0 check -p dxn-signalr-client --lib --test e2e --all-features --target \$\{\{ matrix\.target \}\}"
       ],
       ["threaded-wasm"] =
       [
@@ -214,7 +215,7 @@ public sealed partial class WorkflowContractTests(AspireEnvironment environment)
         @"nightly-2026-06-23",
         @"--filter Category=Platform"
       ],
-      ["rustdoc"] = [@"runs-on: ubuntu-latest", @"cargo \+1\.97\.0 doc --all-features --no-deps"],
+      ["rustdoc"] = [@"runs-on: ubuntu-latest", @"cargo \+1\.97\.0 doc --workspace --all-features --no-deps"],
       ["dependency-security"] =
       [
         @"runs-on: ubuntu-latest",
@@ -247,8 +248,10 @@ public sealed partial class WorkflowContractTests(AspireEnvironment environment)
               "quality / rustfmt",
               @"cargo \+1\.97\.0 fmt --all --check",
               "quality / clippy",
-              @"clippy --all-targets --test e2e --all-features -- -D warnings",
-              @"check --all-targets --test e2e --all-features",
+              @"clippy --workspace --all-targets --all-features -- -D warnings",
+              @"clippy -p dxn-signalr-client --test e2e --all-features -- -D warnings",
+              @"check --workspace --all-targets --all-features",
+              @"check -p dxn-signalr-client --test e2e --all-features",
               @"os: \[ubuntu-latest, windows-latest, macos-latest\]",
               @"toolchain: \[1\.97\.0, stable\]",
               "wasm32-unknown-unknown",
@@ -258,7 +261,7 @@ public sealed partial class WorkflowContractTests(AspireEnvironment environment)
               "--no-default-features",
               "--all-features",
               "quality / rustdoc",
-              "doc --all-features --no-deps",
+              "doc --workspace --all-features --no-deps",
               "quality / dependency-security",
               "cargo install cargo-audit --locked",
               @"dotnet test dotnet/dXn\.SignalR\.E2E\.Tests --filter Category=DependencySecurity",
@@ -266,13 +269,13 @@ public sealed partial class WorkflowContractTests(AspireEnvironment environment)
               @"dotnet tool install --global Aspire\.Cli --version 13\.5\.\d+",
               @"quality / android \(cargo ndk\)",
               @"cargo install cargo-ndk --version 4\.1\.2 --locked",
-              @"cargo \+1\.97\.0 ndk -t arm64-v8a -t x86_64 -P 24 check --lib",
+              @"cargo \+1\.97\.0 ndk -t arm64-v8a -t x86_64 -P 24 check -p dxn-signalr-client --lib",
               @"quality / ios \(\$\{\{ matrix\.target \}\}\)",
               @"target: \[aarch64-apple-ios, aarch64-apple-ios-sim\]",
-              @"cargo \+1\.97\.0 check --lib --test e2e --all-features --target \$\{\{ matrix\.target \}\}",
+              @"cargo \+1\.97\.0 check -p dxn-signalr-client --lib --test e2e --all-features --target \$\{\{ matrix\.target \}\}",
               "quality / threaded-wasm",
               @"-C target-feature=\+atomics,\+bulk-memory,\+mutable-globals",
-              @"cargo \+nightly-2026-06-23 check --lib --target wasm32-unknown-unknown --all-features -Z build-std=std,panic_abort",
+              @"cargo \+nightly-2026-06-23 check -p dxn-signalr-client --lib --target wasm32-unknown-unknown --all-features -Z build-std=std,panic_abort",
               "quality / platform",
               @"dotnet test dotnet/dXn\.SignalR\.E2E\.Tests --filter Category=Platform",
               @"--filter ""Category=WorkflowContract\|Category=Repository\|Category=Catalog\|Category=Toolchain"""
@@ -297,7 +300,7 @@ public sealed partial class WorkflowContractTests(AspireEnvironment environment)
               "e2e / android",
               @"DXN_SIGNALR_E2E_TARGETS: android",
               @"rustup toolchain install 1\.97\.0 --profile minimal --target x86_64-linux-android",
-              @"cargo ndk -t x86_64 -P 24 test --test e2e --features messagepack,proxy-pac,http3,tls-webpki-roots --no-run",
+              @"cargo ndk -t x86_64 -P 24 test -p dxn-signalr-client --test e2e --features messagepack,proxy-pac,http3,tls-webpki-roots --no-run",
               @"KERNEL==""kvm"", GROUP=""kvm"", MODE=""0666""",
               @"uses: reactivecircus/android-emulator-runner@v2",
               @"api-level: 34",
@@ -370,7 +373,7 @@ public sealed partial class WorkflowContractTests(AspireEnvironment environment)
         @"runs-on: ubuntu-latest",
         @"DXN_SIGNALR_E2E_TARGETS: android",
         @"cargo install cargo-ndk --version 4\.1\.2 --locked",
-        @"CARGO_TARGET_DIR: target/android-e2e\s+run: cargo ndk -t x86_64 -P 24 test --test e2e --features messagepack,proxy-pac,http3,tls-webpki-roots --no-run",
+        @"CARGO_TARGET_DIR: target/android-e2e\s+run: cargo ndk -t x86_64 -P 24 test -p dxn-signalr-client --test e2e --features messagepack,proxy-pac,http3,tls-webpki-roots --no-run",
         @"KERNEL==""kvm""",
         @"uses: reactivecircus/android-emulator-runner@v2",
         @"api-level: 34",

@@ -13,7 +13,7 @@ futures = "0.3"
 gloo-timers = { version = "0.3", features = ["futures"] }
 js-sys = "0.3"
 log = "0.4"
-dxn-signalr = { path = "../..", features = ["messagepack"] }
+dxn-signalr-client = { path = "../../crates/dxn-signalr-client", features = ["messagepack"] }
 serde = { version = "1", features = ["derive"] }
 wasm-bindgen = "=0.2.129"
 

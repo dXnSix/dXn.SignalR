@@ -23,9 +23,9 @@ The variables are read as .NET reads them: `https_proxy` then `HTTPS_PROXY` for 
 ## Explicit proxies
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn through_proxy() -> Result<SignalRClient, dxn_signalr::Error> {
+fn through_proxy() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("hub.example.com", "chat", |c| {
         // An explicit proxy instead of the system's; credentials are optional.
         c.with_proxy("http://user:password@proxy.example.com:3128");
@@ -60,9 +60,9 @@ Digest, NTLM and Negotiate challenges from a proxy fail with `ErrorKind::Proxy` 
 With the `proxy-pac` feature, `with_proxy_auto_config(url)` chooses proxies with a PAC script, as WinHTTP and browsers do. It is not built for iOS, where the system's own auto-config scripts still work through CFNetwork.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn pac() -> Result<SignalRClient, dxn_signalr::Error> {
+fn pac() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("hub.example.com", "chat", |c| {
         c.with_proxy_auto_config("http://wpad.example.com/proxy.pac");
     })

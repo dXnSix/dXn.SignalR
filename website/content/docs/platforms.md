@@ -32,7 +32,7 @@ Natively, every connection belongs to exactly one Tokio runtime:
 Negotiation, the transport, timers, reconnect delays, stream cancellation, the writer and receiver tasks and the callback dispatch task all run on that runtime. The futures the client returns wait only on runtime-agnostic primitives, so they can be awaited from any executor: a UI framework's executor, `futures::executor::block_on` on a plain thread, or another Tokio runtime.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use futures::executor::block_on;
 
 fn blocking_client() -> Result<(), Box<dyn std::error::Error>> {
@@ -85,7 +85,7 @@ Android builds natively with the NDK, for example through `cargo ndk`. TLS needs
    -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
    ```
 
-4. Before the first secure connection, call `dxn_signalr::tls::android::init_with_env(env, context)` once with the JNI environment and an Android `Context`, for example from a native method that your `Application` or `Activity` calls at start-up (`JNI_OnLoad` has no `Context`). It also keeps the Java VM, so the default system proxy follows the device's proxy.
+4. Before the first secure connection, call `dxn_signalr_client::tls::android::init_with_env(env, context)` once with the JNI environment and an Android `Context`, for example from a native method that your `Application` or `Activity` calls at start-up (`JNI_OnLoad` has no `Context`). It also keeps the Java VM, so the default system proxy follows the device's proxy.
 
    ```rust
    /// `static native void initialize(Context context)` of `com.example.Native`.
@@ -99,7 +99,7 @@ Android builds natively with the NDK, for example through `cargo ndk`. TLS needs
            .with_env(|env| -> Result<(), jni::errors::Error> {
                // `with_env` catches the panic; the policy throws it to Kotlin as a
                // RuntimeException.
-               if let Err(error) = dxn_signalr::tls::android::init_with_env(env, context) {
+               if let Err(error) = dxn_signalr_client::tls::android::init_with_env(env, context) {
                    panic!("cannot initialize the platform verifier: {error}");
                }
                Ok(())

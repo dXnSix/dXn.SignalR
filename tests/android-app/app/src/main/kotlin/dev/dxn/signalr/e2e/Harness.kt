@@ -9,7 +9,7 @@ object Harness {
     }
 
     /**
-     * Initializes the platform verifier with `dxn_signalr::tls::android::init_with_env`, as an
+     * Initializes the platform verifier with `dxn_signalr_client::tls::android::init_with_env`, as an
      * app does before its first secure connection. Returns `ok` or the error.
      */
     @JvmStatic

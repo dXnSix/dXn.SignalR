@@ -5,7 +5,7 @@ Full chapters: [Errors and logging](../../../../docs/11-errors-and-logging.md),
 
 ## Errors
 
-All fallible calls return `Result<_, dxn_signalr::Error>`; streams report through
+All fallible calls return `Result<_, dxn_signalr_client::Error>`; streams report through
 `ManualStream::error()` (`Option<&Error>`), handlers through `ReconnectionHandler::reason()`.
 Branch on `error.kind()` and the structured fields (`status()`, `setting()`,
 `timeout_operation()`/`timeout()`, `server_message()`, `close_reason()`,
@@ -49,17 +49,17 @@ redacted (no tokens, `Authorization` values, URL credentials). `From<Error> for 
 
 ## Logging
 
-`log` facade, target `dxn_signalr`. Native: `env_logger` with
-`RUST_LOG=dxn_signalr=info` (or `debug` for message tracing by type, id and target). Browser:
+`log` facade, target `dxn_signalr_client`. Native: `env_logger` with
+`RUST_LOG=dxn_signalr_client=info` (or `debug` for message tracing by type, id and target). Browser:
 `console_log`. Payloads, arguments and results appear only at `trace` (decoder texts of values
 that did not decode, and undecodable hub messages whole); avoid `trace` in production for sensitive hubs.
 
-Stateful reconnect sequencing logs at `debug` on its own target, `dxn_signalr::stateful`, on both
+Stateful reconnect sequencing logs at `debug` on its own target, `dxn_signalr_client::stateful`, on both
 targets: tracked outgoing ids, received ids with `accepted`/`duplicate`, Acks sent and received,
 Sequence messages, resend ranges and their outcome (`resend-finished` or `resend-failed`), and
 rejected Acks, Sequences or messages with the reason. Every record starts with `generation=<n>`
 (the physical connection) and never contains payloads, so it is safe to enable alone:
-`RUST_LOG=dxn_signalr::stateful=debug`.
+`RUST_LOG=dxn_signalr_client::stateful=debug`.
 
 ## Limitations
 

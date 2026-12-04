@@ -5,7 +5,7 @@ group: Reference
 order: 180
 ---
 
-Every fallible operation returns `Result<_, dxn_signalr::Error>`: `new`, `start`, `connect`, `connect_with`, `invoke`, `send`, `pause`, `resume`, `InvocationContext::argument` and `complete`, the `ReconnectionHandler` methods and `StatefulReconnectConfig::new`. A stream reports the error that ended it through `ManualStream::error()`.
+Every fallible operation returns `Result<_, dxn_signalr_client::Error>`: `new`, `start`, `connect`, `connect_with`, `invoke`, `send`, `pause`, `resume`, `InvocationContext::argument` and `complete`, the `ReconnectionHandler` methods and `StatefulReconnectConfig::new`. A stream reports the error that ended it through `ManualStream::error()`.
 
 `Error` is cheap to clone (one failure ends many pending calls), `Send + Sync + 'static`, and implements `std::error::Error`, so it works with `?`, `Box<dyn std::error::Error>`, `anyhow` and `thiserror`. Branch on `Error::kind()`; the accessors return the structured fields of the kinds that carry them.
 
@@ -37,7 +37,7 @@ Every fallible operation returns `Result<_, dxn_signalr::Error>`: `new`, `start`
 ```rust
 use std::time::Duration;
 
-use dxn_signalr::{CloseReason, Error, ErrorKind, SignalRClient, TimeoutOperation};
+use dxn_signalr_client::{CloseReason, Error, ErrorKind, SignalRClient, TimeoutOperation};
 
 async fn connect(host: &str) -> Result<SignalRClient, Error> {
     let result = SignalRClient::connect_with(host, "chat", |c| {
@@ -132,7 +132,7 @@ async fn total(client: &mut SignalRClient) -> Option<i32> {
 
 ## Logging
 
-The crate logs through the [`log`](https://docs.rs/log) facade under the `dxn_signalr` target. Install any logger to see it. Natively, with `env_logger`:
+The crate logs through the [`log`](https://docs.rs/log) facade under the `dxn_signalr_client` target. Install any logger to see it. Natively, with `env_logger`:
 
 ```rust
 fn init_logging() {
@@ -151,10 +151,10 @@ In the browser use `console_log::init_with_level(log::Level::Info)`; see [Browse
 | `debug` | Message-level tracing by message type, invocation id and callback target. |
 | `trace` | The decoder texts of payloads that did not decode, which can quote the payload, and every hub message that did not decode, whole. |
 
-Stateful reconnect logs its sequencing at `debug` under the `dxn_signalr::stateful` target, without payloads. Every record starts with `generation=<n>`, the physical connection it belongs to. Enable it alone to diagnose a resume:
+Stateful reconnect logs its sequencing at `debug` under the `dxn_signalr_client::stateful` target, without payloads. Every record starts with `generation=<n>`, the physical connection it belongs to. Enable it alone to diagnose a resume:
 
 ```text
-RUST_LOG=dxn_signalr::stateful=debug
+RUST_LOG=dxn_signalr_client::stateful=debug
 ```
 
 :::warning Do not enable trace in production

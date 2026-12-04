@@ -80,7 +80,7 @@ public sealed class MobileTlsTests(AspireEnvironment environment)
   {
     ProcessResult result = await Cargo.RunRawAsync(
                              environment.RepositoryRoot,
-                             ["ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "24", "check", "--lib", .. features.Split(' ')],
+                             ["ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "24", "check", "-p", "dxn-signalr-client", "--lib", .. features.Split(' ')],
                              AndroidEnvironment());
     Assert.True(
       result.Succeeded,
@@ -92,7 +92,7 @@ public sealed class MobileTlsTests(AspireEnvironment environment)
   [Trait("Case", "android-build")]
   public async Task AndroidReExportsTheVerifierInitialization()
   {
-    string library = await File.ReadAllTextAsync(Path.Combine(environment.RepositoryRoot, "src", "lib.rs"));
+    string library = await File.ReadAllTextAsync(Path.Combine(environment.RepositoryRoot, "crates", "dxn-signalr-client", "src", "lib.rs"));
     Assert.Contains("pub mod tls", library, StringComparison.Ordinal);
     Assert.Contains("#[cfg(all(target_os = \"android\", feature = \"tls-platform-verifier\"))]", library, StringComparison.Ordinal);
     string compact = string.Concat(library.Where(character => !char.IsWhiteSpace(character)));

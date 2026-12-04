@@ -20,7 +20,7 @@ Method names are `String`s that must match the hub method. ASP.NET Core matches 
 The `_with_args` variants take a closure over `ArgumentConfiguration`. Each `argument(value)` appends one positional argument; any `T: Serialize` works, and calls chain.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -29,7 +29,7 @@ struct Order {
     quantity: u32,
 }
 
-async fn place(client: &mut SignalRClient) -> Result<bool, dxn_signalr::Error> {
+async fn place(client: &mut SignalRClient) -> Result<bool, dxn_signalr_client::Error> {
     client
         .invoke_with_args("PlaceOrder".to_string(), |args| {
             args.argument("customer-17")
@@ -47,7 +47,7 @@ Arguments have no names; their order must match the hub method's parameters. A v
 `invoke` sends an invocation with a fresh id and waits for the server's completion.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -56,7 +56,7 @@ struct Profile {
     karma: i64,
 }
 
-async fn profile(client: &mut SignalRClient) -> Result<(), dxn_signalr::Error> {
+async fn profile(client: &mut SignalRClient) -> Result<(), dxn_signalr_client::Error> {
     let profile: Profile = client.invoke("CurrentProfile".to_string()).await?;
     println!("{} has {} karma", profile.name, profile.karma);
 
@@ -86,7 +86,7 @@ There is no client-side invocation timeout. Race the call against a timer of you
 
 ```rust
 use std::time::Duration;
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
 async fn slow(client: &mut SignalRClient) {
     let call = client.invoke::<String>("SlowReport".to_string());
@@ -105,9 +105,9 @@ Dropping the future stops waiting. The server already received the call and stil
 `send` writes an invocation without an id. The server runs the method but sends no completion, so `send` returns as soon as the transport accepts the message, like the .NET client's `SendAsync`.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-async fn announce(client: &mut SignalRClient) -> Result<(), dxn_signalr::Error> {
+async fn announce(client: &mut SignalRClient) -> Result<(), dxn_signalr_client::Error> {
     client.send("Ping".to_string()).await?;
     client
         .send_with_args("Broadcast".to_string(), |args| {
@@ -130,7 +130,7 @@ With stateful reconnect, a full replay buffer makes `send` wait until the server
 `enumerate` starts a server-to-client stream and returns a `ManualStream<T>`, which implements `futures::Stream<Item = T>` and `FusedStream`.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use futures::StreamExt;
 use serde::Deserialize;
 
@@ -167,7 +167,7 @@ async fn ticks(client: &mut SignalRClient) {
 Dropping an open `ManualStream` cancels it: the client removes the stream locally and sends one `CancelInvocation`, so the server's `CancellationToken` fires and it stops producing. Dropping a stream that already ended sends nothing.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use futures::StreamExt;
 
 async fn first_ten(client: &mut SignalRClient) -> Vec<f64> {
@@ -183,11 +183,11 @@ async fn first_ten(client: &mut SignalRClient) -> Vec<f64> {
 `args.stream(s)` adds a client-to-server stream argument: any `futures::Stream` whose items are `Serialize` (and `Send` natively). The hub method takes an `IAsyncEnumerable<T>` or `ChannelReader<T>` parameter. It works with `invoke_with_args`, `send_with_args` and `enumerate_with_args`.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 use futures::stream;
 
 // public async Task<int> Sum(IAsyncEnumerable<int> numbers)
-async fn sum(client: &mut SignalRClient) -> Result<i32, dxn_signalr::Error> {
+async fn sum(client: &mut SignalRClient) -> Result<i32, dxn_signalr_client::Error> {
     client
         .invoke_with_args("Sum".to_string(), |args| {
             args.stream(stream::iter(1..=10));
@@ -208,7 +208,7 @@ As in the .NET client:
 The call methods take `&mut self`. To run calls concurrently, clone the client: clones share one connection, the registered callbacks and one lifecycle, and each clone can have calls in flight.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
 async fn both(client: &SignalRClient) {
     let mut a = client.clone();
@@ -228,9 +228,9 @@ Natively `SignalRClient` is `Send`, so clones can move to other tasks and thread
 `with_invocation_headers(hook)` adds headers to every invocation message, as the .NET client adds the W3C `traceparent` and `tracestate` of the current activity. The hook receives the hub method's name. ASP.NET Core uses those two headers to parent the hub method's activity; it exposes no other invocation headers to hub methods.
 
 ```rust
-use dxn_signalr::SignalRClient;
+use dxn_signalr_client::SignalRClient;
 
-fn traced() -> Result<SignalRClient, dxn_signalr::Error> {
+fn traced() -> Result<SignalRClient, dxn_signalr_client::Error> {
     SignalRClient::new("localhost", "chat", |c| {
         c.with_invocation_headers(|_target| {
             vec![(

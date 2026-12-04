@@ -1,0 +1,1227 @@
+{
+  "upstream_repo": "https://github.com/dotnet/aspnetcore",
+  "upstream_commit": "d9f12370740b5a2a09b9f878d7ce77bf9c02dbb3",
+  "upstream_total_tests": 797,
+  "entries": [
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageFormatterTests.cs",
+      "upstream_test": "BinaryMessageFormatterTests.WriteMultipleMessages",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_formatter::write_multiple_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageFormatterTests.cs",
+      "upstream_test": "BinaryMessageFormatterTests.WriteBinaryMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_formatter::write_binary_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageFormatterTests.cs",
+      "upstream_test": "BinaryMessageFormatterTests.WriteTextMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_formatter::write_text_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageFormatterTests.cs",
+      "upstream_test": "BinaryMessageFormatterTests.RoundTrippingTest",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_formatter::round_tripping_test",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageParserTests.cs",
+      "upstream_test": "BinaryMessageParserTests.ReadMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_parser::read_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageParserTests.cs",
+      "upstream_test": "BinaryMessageParserTests.ReadBinaryMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_parser::read_binary_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageParserTests.cs",
+      "upstream_test": "BinaryMessageParserTests.BinaryMessageParserThrowsForMessagesOver2GB",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_parser::binary_message_parser_throws_for_messages_over_2gb",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageParserTests.cs",
+      "upstream_test": "BinaryMessageParserTests.BinaryMessageParserReturnsFalseForPartialPayloads",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_parser::binary_message_parser_returns_false_for_partial_payloads",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageParserTests.cs",
+      "upstream_test": "BinaryMessageParserTests.ReadMultipleMessages",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_parser::read_multiple_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/BinaryMessageParserTests.cs",
+      "upstream_test": "BinaryMessageParserTests.ReadIncompleteMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::binary_message_parser::read_incomplete_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/TextMessageFormatterTests.cs",
+      "upstream_test": "TextMessageFormatterTests.WriteMessage",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::text_message_formatter::write_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/TextMessageParserTests.cs",
+      "upstream_test": "TextMessageParserTests.ReadMessage",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::text_message_parser::read_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/TextMessageParserTests.cs",
+      "upstream_test": "TextMessageParserTests.TryReadingIncompleteMessage",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::text_message_parser::try_reading_incomplete_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/TextMessageParserTests.cs",
+      "upstream_test": "TextMessageParserTests.TryReadingMultipleMessages",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::text_message_parser::try_reading_multiple_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Formatters/TextMessageParserTests.cs",
+      "upstream_test": "TextMessageParserTests.IncompleteTrailingMessage",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::text_message_parser::incomplete_trailing_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs",
+      "upstream_test": "HandshakeProtocolTests.ParsingHandshakeRequestMessageSuccessForValidMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::handshake_protocol::parsing_handshake_request_message_success_for_valid_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs",
+      "upstream_test": "HandshakeProtocolTests.ParsingHandshakeRequestMessageSuccessForValidMessageWithMultipleSegments",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::handshake_protocol::parsing_handshake_request_message_success_for_valid_message_with_multiple_segments",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs",
+      "upstream_test": "HandshakeProtocolTests.ParsingHandshakeResponseMessageSuccessForValidMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::handshake_protocol::parsing_handshake_response_message_success_for_valid_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs",
+      "upstream_test": "HandshakeProtocolTests.ParsingHandshakeResponseMessageSuccessForValidMessageWithMultipleSegments",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::handshake_protocol::parsing_handshake_response_message_success_for_valid_message_with_multiple_segments",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs",
+      "upstream_test": "HandshakeProtocolTests.ParsingHandshakeRequestNotCompleteReturnsFalse",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::handshake_protocol::parsing_handshake_request_not_complete_returns_false",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs",
+      "upstream_test": "HandshakeProtocolTests.ParsingHandshakeRequestMessageThrowsForInvalidMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::handshake_protocol::parsing_handshake_request_message_throws_for_invalid_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs",
+      "upstream_test": "HandshakeProtocolTests.ParsingHandshakeResponseMessageThrowsForInvalidMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::handshake_protocol::parsing_handshake_response_message_throws_for_invalid_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTests.cs",
+      "upstream_test": "JsonHubProtocolTests.CustomInvalidMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol::custom_invalid_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTests.cs",
+      "upstream_test": "JsonHubProtocolTests.CustomWriteMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol::custom_write_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTests.cs",
+      "upstream_test": "JsonHubProtocolTests.CustomParseMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol::custom_parse_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTests.cs",
+      "upstream_test": "JsonHubProtocolTests.MagicCast",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET System.Text.Json CLR cast edge case marked [Fact(Skip = \"Does not work in System.Text.Json\")] upstream."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTests.cs",
+      "upstream_test": "JsonHubProtocolTests.PolymorphicWorksWithInvocation",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol::polymorphic_works_with_invocation",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTests.cs",
+      "upstream_test": "JsonHubProtocolTests.PolymorphicWorksWithStreamItem",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol::polymorphic_works_with_stream_item",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTests.cs",
+      "upstream_test": "JsonHubProtocolTests.PolymorphicWorksWithCompletion",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol::polymorphic_works_with_completion",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.WriteMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::write_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.ParseMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::parse_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.InvalidMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::invalid_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.DuplicatePropertiesAreRejected",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::duplicate_properties_are_rejected",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.DuplicateTargetIsRejected",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::duplicate_target_is_rejected",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.EmptyStreamIdsDoesNotAllocateNewArray",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::empty_stream_ids_does_not_allocate_new_array",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.ParseOutOfOrderJson",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::parse_out_of_order_json",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.ExtraItemsInMessageAreIgnored",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::extra_items_in_message_are_ignored",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.ArgumentBindingErrors",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::argument_binding_errors",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.InvalidNestingWhileBindingTypesFails",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::invalid_nesting_while_binding_types_fails",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.DateTimeArgumentPreservesUtcKind",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::date_time_argument_preserves_utc_kind",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.DateTimeReturnValuePreservesUtcKind",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::date_time_return_value_preserves_utc_kind",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.ReadToEndOfArgumentArrayOnError",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::read_to_end_of_argument_array_on_error",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.ReadCaseInsensitivePropertiesByDefault",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::read_case_insensitive_properties_by_default",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.DefaultValuesAreWrittenByDefault",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::default_values_are_written_by_default",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.VerifyMessageSize",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::verify_message_size",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.RawResultRoundTripsProperly",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::raw_result_round_trips_properly",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.UnexpectedClientResultGivesEmptyCompletionMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::unexpected_client_result_gives_empty_completion_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolTestsBase.cs",
+      "upstream_test": "JsonHubProtocolTestsBase.WrongTypeForClientResultGivesErrorCompletionMessage",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_base::wrong_type_for_client_result_gives_error_completion_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsInvocationArgument_UnambiguousIntCase_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_invocation_argument_unambiguous_int_case_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsInvocationArgument_UnambiguousStringCase_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_invocation_argument_unambiguous_string_case_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsInvocationArgument_NullableIntCase_NullRoutesToNullableCase",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_invocation_argument_nullable_int_case_null_routes_to_nullable_case",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsInvocationArgument_NullableValueCase_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_invocation_argument_nullable_value_case_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsInvocationArgument_ClassifierResolvesAmbiguousObjectCase",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_invocation_argument_classifier_resolves_ambiguous_object_case",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsInvocationArgument_MixedWithNonUnionArguments_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_invocation_argument_mixed_with_non_union_arguments_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsCompletionResult_UnambiguousIntCase_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_completion_result_unambiguous_int_case_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsCompletionResult_UnambiguousStringCase_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_completion_result_unambiguous_string_case_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsCompletionResult_NullableValueCase_RoundTripsAsNullLiteral",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_completion_result_nullable_value_case_round_trips_as_null_literal",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsCompletionResult_ObjectCase_SerializesActiveCaseOnly",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_completion_result_object_case_serializes_active_case_only",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsCompletionResult_ClassifierResolvesAmbiguousObjectCase_OnRead",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_completion_result_classifier_resolves_ambiguous_object_case_on_read",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsStreamItem_UnambiguousIntCase_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_stream_item_unambiguous_int_case_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsStreamItem_UnambiguousStringCase_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_stream_item_unambiguous_string_case_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsStreamItem_ObjectCaseWithClassifier_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_stream_item_object_case_with_classifier_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsStreamInvocationArgument_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_stream_invocation_argument_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionInsideEnvelopeMessage_RoundTrips",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_inside_envelope_message_round_trips",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/JsonHubProtocolUnionTests.cs",
+      "upstream_test": "JsonHubProtocolUnionTests.UnionAsInvocationArgument_TokenNotMatchingAnyCase_ProducesBindingFailure",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::json_hub_protocol_union::union_as_invocation_argument_token_not_matching_any_case_produces_binding_failure",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WritingNotingGivesEmptyData",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WritingNotingGivesEmptyData_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WriteByteWorksAsFirstCall",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WriteByteWorksAsFirstCall_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WriteByteWorksIfFirstByteInNewSegment",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WriteByteWorksIfFirstByteInNewSegment_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WriteByteWorksIfSegmentHasSpace",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WriteByteWorksIfSegmentHasSpace_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.ToArrayWithExactlyFullSegmentsWorks",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.ToArrayWithExactlyFullSegmentsWorks_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.ToArrayWithSomeFullSegmentsWorks",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.ToArrayWithSomeFullSegmentsWorks_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.CopyToAsyncWithExactlyFullSegmentsWorks",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.CopyToAsyncWithSomeFullSegmentsWorks",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.CopyToWithExactlyFullSegmentsWorks",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.CopyToWithExactlyFullSegmentsWorks_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.CopyToWithSomeFullSegmentsWorks",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.CopyToWithSomeFullSegmentsWorks_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WriteSpanWorksAtNonZeroOffset",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.WriteSpanWorksAtNonZeroOffset_CopyTo",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.GetMemoryAllocatesNewSegmentWhenInsufficientSpaceInCurrentSegment",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.ResetResetsTheMemoryBufferWriter",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MemoryBufferWriterTests.cs",
+      "upstream_test": "MemoryBufferWriterTests.DisposeResetsTheMemoryBufferWriter",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal MemoryBufferWriter (IBufferWriter<byte> pooled segment buffer); Rust uses Vec<u8>."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTestBase.cs",
+      "upstream_test": "MessagePackHubProtocolTestBase.BaseParseMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol_base::base_parse_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTestBase.cs",
+      "upstream_test": "MessagePackHubProtocolTestBase.ParseMessageWithExtraData",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol_base::parse_message_with_extra_data",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTestBase.cs",
+      "upstream_test": "MessagePackHubProtocolTestBase.SkipResult_WithDeeplyNestedStructure",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol_base::skip_result_with_deeply_nested_structure",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTestBase.cs",
+      "upstream_test": "MessagePackHubProtocolTestBase.BaseWriteMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol_base::base_write_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTestBase.cs",
+      "upstream_test": "MessagePackHubProtocolTestBase.ParserThrowsForInvalidMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol_base::parser_throws_for_invalid_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTestBase.cs",
+      "upstream_test": "MessagePackHubProtocolTestBase.GettingArgumentsThrowsIfBindingFailed",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol_base::getting_arguments_throws_if_binding_failed",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTestBase.cs",
+      "upstream_test": "MessagePackHubProtocolTestBase.ParserDoesNotConsumePartialData",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol_base::parser_does_not_consume_partial_data",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTestBase.cs",
+      "upstream_test": "MessagePackHubProtocolTestBase.VerifyMessageSize",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol_base::verify_message_size",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTests.cs",
+      "upstream_test": "MessagePackHubProtocolTests.SerializerCanSerializeTypesWithNoDefaultCtor",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol::serializer_can_serialize_types_with_no_default_ctor",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTests.cs",
+      "upstream_test": "MessagePackHubProtocolTests.WriteAndParseDateTimeConvertsToUTC",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol::write_and_parse_date_time_converts_to_utc",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTests.cs",
+      "upstream_test": "MessagePackHubProtocolTests.WriteAndParseDateTimeOffset",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol::write_and_parse_date_time_offset",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTests.cs",
+      "upstream_test": "MessagePackHubProtocolTests.ParseMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol::parse_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTests.cs",
+      "upstream_test": "MessagePackHubProtocolTests.WriteMessages",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol::write_messages",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTests.cs",
+      "upstream_test": "MessagePackHubProtocolTests.RawResultRoundTripsProperly",
+      "kind": "theory",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol::raw_result_round_trips_properly",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTests.cs",
+      "upstream_test": "MessagePackHubProtocolTests.UnexpectedClientResultGivesEmptyCompletionMessage",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol::unexpected_client_result_gives_empty_completion_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/MessagePackHubProtocolTests.cs",
+      "upstream_test": "MessagePackHubProtocolTests.WrongTypeForClientResultGivesErrorCompletionMessage",
+      "kind": "fact",
+      "status": "ported",
+      "rust_crate": "dxn-signalr-protocol",
+      "rust_test": "protocol_parity::messagepack_hub_protocol::wrong_type_for_client_result_gives_error_completion_message",
+      "exclusion_reason": null
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/NewtonsoftJsonHubProtocolTests.cs",
+      "upstream_test": "NewtonsoftJsonHubProtocolTests.CustomInvalidMessages",
+      "kind": "theory",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-only NewtonsoftJson (Json.NET) legacy hub protocol package; SignalR JSON protocol parity is covered via JsonHubProtocolTests."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/NewtonsoftJsonHubProtocolTests.cs",
+      "upstream_test": "NewtonsoftJsonHubProtocolTests.CustomWriteMessage",
+      "kind": "theory",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-only NewtonsoftJson (Json.NET) legacy hub protocol package; SignalR JSON protocol parity is covered via JsonHubProtocolTests."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/NewtonsoftJsonHubProtocolTests.cs",
+      "upstream_test": "NewtonsoftJsonHubProtocolTests.CustomParseMessage",
+      "kind": "theory",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-only NewtonsoftJson (Json.NET) legacy hub protocol package; SignalR JSON protocol parity is covered via JsonHubProtocolTests."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextReaderTests.cs",
+      "upstream_test": "Utf8BufferTextReaderTests.ReadingWhenCharBufferBigEnough",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextReader (System.IO.TextReader UTF-8 to UTF-16 char[] bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextReaderTests.cs",
+      "upstream_test": "Utf8BufferTextReaderTests.ReadingUnicodeWhenCharBufferBigEnough",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextReader (System.IO.TextReader UTF-8 to UTF-16 char[] bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextReaderTests.cs",
+      "upstream_test": "Utf8BufferTextReaderTests.ReadingWhenCharBufferBigEnoughAndNotStartingFromZero",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextReader (System.IO.TextReader UTF-8 to UTF-16 char[] bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextReaderTests.cs",
+      "upstream_test": "Utf8BufferTextReaderTests.ReadingWhenBufferTooSmall",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextReader (System.IO.TextReader UTF-8 to UTF-16 char[] bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextReaderTests.cs",
+      "upstream_test": "Utf8BufferTextReaderTests.ReadingUnicodeWhenBufferTooSmall",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextReader (System.IO.TextReader UTF-8 to UTF-16 char[] bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteChar_Unicode",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteChar_UnicodeLastChar",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteChar_UnicodeAndRunOutOfBufferSpace",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteCharArray_SurrogatePairInMultipleCalls",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteChar_SurrogatePairInMultipleCalls",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteCharArray_NonZeroStart",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteCharArray_AcrossMultipleBuffers",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.GetAndReturnCachedBufferTextWriter",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteMultiByteCharactersToSmallBuffers",
+      "kind": "fact",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    },
+    {
+      "upstream_project": "Microsoft.AspNetCore.SignalR.Common.Tests",
+      "upstream_file": "common/SignalR.Common/test/Internal/Protocol/Utf8BufferTextWriterTests.cs",
+      "upstream_test": "Utf8BufferTextWriterTests.WriteUnicodeStringAndCharsWithVaryingSegmentSizes",
+      "kind": "theory",
+      "status": "excluded",
+      "rust_crate": null,
+      "rust_test": null,
+      "exclusion_reason": ".NET-internal Utf8BufferTextWriter (System.IO.TextWriter UTF-16 to UTF-8 bridge for NewtonsoftJson)."
+    }
+  ]
+}

@@ -30,9 +30,9 @@ public sealed class LongCellTests
 
       Dictionary<string, string> soakVariables = CellExecution.CellVariables(soak);
       Assert.Equal("900", soakVariables[CellExecution.SoakSecondsVariable]);
-      Assert.Equal("dxn_signalr=info", soakVariables["RUST_LOG"]);
+      Assert.Equal("dxn_signalr_client=info", soakVariables["RUST_LOG"]);
       Assert.Equal(
-        "dxn_signalr=info,dxn_signalr::stateful=debug,dxn_signalr::communication::common=trace",
+        "dxn_signalr_client=info,dxn_signalr::stateful=debug,dxn_signalr_client::communication::common=trace",
         CellExecution.CellVariables(stress)["RUST_LOG"]);
 
       // Android passes them through `adb shell env`, iOS through SIMCTL_CHILD_ variables.

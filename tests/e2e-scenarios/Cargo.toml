@@ -11,14 +11,14 @@ publish = false
 path = "src/lib.rs"
 
 [features]
-messagepack = ["dxn-signalr/messagepack"]
+messagepack = ["dxn-signalr-client/messagepack"]
 # The `http3` scenario's module (the app does not run it).
-http3 = ["dxn-signalr/http3"]
+http3 = ["dxn-signalr-client/http3"]
 
 [dependencies]
 # The TLS verifier and provider are the harness's choice.
 # `proxy-pac` for the `proxy-pac` scenario.
-dxn-signalr = { path = "../..", default-features = false, features = ["proxy-pac"] }
+dxn-signalr-client = { path = "../../crates/dxn-signalr-client", default-features = false, features = ["proxy-pac"] }
 base64 = "0.22.1"
 bytes = "1.7"
 env_logger = "0.11"

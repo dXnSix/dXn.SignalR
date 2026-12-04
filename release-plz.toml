@@ -1,29 +1,40 @@
-# release-plz: keeps a release pull request with the version bump and the CHANGELOG.md section
-# open on `master`; merging it tags `vX.Y.Z` and creates the GitHub Release with that section as
-# its notes. Releases are git tags only: nothing goes to crates.io or any other registry.
-# See docs/releasing.md.
+# release-plz: keeps a release pull request with the lockstep version bump and the root
+# CHANGELOG.md section open on `master`; merging it tags `vX.Y.Z` and creates a single GitHub
+# Release with that section as its notes. Releases are git tags only: nothing goes to crates.io or
+# any other registry. See docs/releasing.md.
 
 [workspace]
 # Versions come from git tags; nothing goes to a registry (`publish = false` in Cargo.toml too).
 git_only = true
 publish = false
-git_tag_enable = true
+# Workspace crates move in lockstep under `version_group = "dxn-signalr"`; only the primary
+# package below creates the single `vX.Y.Z` tag, GitHub Release, and root CHANGELOG.md entry.
+git_tag_enable = false
 git_tag_name = "v{{ version }}"
-# release-plz creates the GitHub Release from the new CHANGELOG.md section (there is no dist).
-git_release_enable = true
-changelog_update = true
+git_release_enable = false
+changelog_update = false
 # The CI guard that skips the heavy jobs on release pull requests keys on this prefix.
 pr_branch_prefix = "release-plz-"
 # 1.x policy: no release leaves 1.x while the owner is the only consumer. An API break that
 # cargo-semver-checks found would force a major bump, so the check stays off.
 semver_check = false
-# Only changes that reach users start a release; docs, tests, CI and agentx commits ride along in
+# Only changes that reach users start a release; docs, tests, and CI commits ride along in
 # the next one. Never write `!` or a `BREAKING CHANGE:` footer (1.x policy): a breaking change is a
 # `feat` (or a `fix`) whose body states the break, with consumer notes in a `Migration:` footer.
 release_commits = "^(feat|fix|perf)"
 
 [[package]]
-name = "dxn-signalr"
+name = "dxn-signalr-client"
+version_group = "dxn-signalr"
+git_tag_enable = true
+git_release_enable = true
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+changelog_include = ["dxn-signalr-protocol"]
+
+[[package]]
+name = "dxn-signalr-protocol"
+version_group = "dxn-signalr"
 
 [changelog]
 header = """# Changelog
@@ -57,9 +68,7 @@ protect_breaking_commits = true
 tag_pattern = "v[0-9].*"
 sort_commits = "oldest"
 commit_parsers = [
-  # Housekeeping that is not a change to dxn-signalr.
-  { message = "^chore\\(agentx\\)", skip = true },
-  { message = "^docs\\(agentx\\)", skip = true },
+  # Housekeeping that is not a change to dXn.SignalR.
   { message = "^chore\\(release\\)", skip = true },
   { message = "^chore\\(deps\\)", skip = true },
   { message = "^feat", group = "Features" },

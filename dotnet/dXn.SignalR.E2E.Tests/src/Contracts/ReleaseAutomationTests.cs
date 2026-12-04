@@ -38,10 +38,10 @@ public sealed partial class ReleaseAutomationTests(AspireEnvironment environment
             {
               "git_only = true",
               "publish = false",
-              "git_tag_enable = true",
+              "git_tag_enable = false",
               "git_tag_name = \"v{{ version }}\"",
-              "git_release_enable = true",
-              "changelog_update = true",
+              "git_release_enable = false",
+              "changelog_update = false",
               "pr_branch_prefix = \"release-plz-\"",
               "semver_check = false",
               "release_commits = \"^(feat|fix|perf)\""
@@ -53,7 +53,8 @@ public sealed partial class ReleaseAutomationTests(AspireEnvironment environment
     // The 1.x policy is stated where the keys that enforce it live.
     AssertMatches("release-plz.toml", workspace, @"(?m)^#.*1\.x policy.*\n(?:#.*\n)*semver_check = false$");
     AssertMatches("release-plz.toml", workspace, @"(?m)^#.*\n(?:#.*`feat`.*\n)(?:#.*\n)*release_commits = ");
-    AssertMatches("release-plz.toml", configuration, @"(?m)^\[\[package\]\]\nname = ""dxn-signalr""$");
+    AssertMatches("release-plz.toml", configuration, @"(?m)^\[\[package\]\]\nname = ""dxn-signalr-client""\nversion_group = ""dxn-signalr""\ngit_tag_enable = true\ngit_release_enable = true\nchangelog_update = true\nchangelog_path = ""CHANGELOG\.md""$");
+    AssertMatches("release-plz.toml", configuration, @"(?m)^\[\[package\]\]\nname = ""dxn-signalr-protocol""\nversion_group = ""dxn-signalr""$");
   }
 
   [Fact]
@@ -101,7 +102,7 @@ public sealed partial class ReleaseAutomationTests(AspireEnvironment environment
       AssertMatches("release-plz.toml [changelog]", changelog, "(?m)^" + Regex.Escape(line) + "$");
     }
 
-    foreach(string skipped in new[] { "chore\\\\(agentx\\\\)", "docs\\\\(agentx\\\\)", "chore\\\\(release\\\\)", "chore\\\\(deps\\\\)" })
+    foreach(string skipped in new[] { "chore\\\\(release\\\\)", "chore\\\\(deps\\\\)" })
     {
       AssertMatches(
         "release-plz.toml commit_parsers",
@@ -130,8 +131,6 @@ public sealed partial class ReleaseAutomationTests(AspireEnvironment environment
   [InlineData("fix(client): x", true)]
   [InlineData("perf(protocol): x", true)]
   [InlineData("docs: x", false)]
-  [InlineData("docs(agentx): x", false)]
-  [InlineData("chore(agentx): x", false)]
   [InlineData("chore(release): x", false)]
   [InlineData("test(e2e): x", false)]
   [InlineData("ci: x", false)]
@@ -195,8 +194,8 @@ public sealed partial class ReleaseAutomationTests(AspireEnvironment environment
   [Theory]
   [Trait("Category", "WorkflowContract")]
   [Trait("Case", "release-automation")]
-  [InlineData("quality.yml", "pull_request:\n    branches: [master]\n    paths-ignore:\n      - \".agentx/**\"\n  push:\n    branches: [master]\n    paths-ignore:\n      - \".agentx/**\"\n")]
-  [InlineData("e2e.yml", "pull_request:\n    branches: [master]\n    paths-ignore:\n      - \".agentx/**\"\n  workflow_dispatch:\n")]
+  [InlineData("quality.yml", "pull_request:\n    branches: [master]\n  push:\n    branches: [master]\n")]
+  [InlineData("e2e.yml", "pull_request:\n    branches: [master]\n  workflow_dispatch:\n")]
   [InlineData("perf.yml", "workflow_dispatch:\n")]
   [InlineData("release-plz.yml", "push:\n    branches: [master]\n  workflow_dispatch:\n")]
   [InlineData("docs.yml", "pull_request:\n    paths:\n      - \"website/**\"\n      - \".github/workflows/docs.yml\"\n  push:\n    branches: [master]\n    paths:\n      - \"website/**\"\n      - \".github/workflows/docs.yml\"\n  workflow_dispatch:\n")]
