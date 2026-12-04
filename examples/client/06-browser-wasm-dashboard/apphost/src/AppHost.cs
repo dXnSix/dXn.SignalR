@@ -13,8 +13,10 @@ string wwwDir = Path.Combine(exampleDirectory, "www");
 string exeSuffix = OperatingSystem.IsWindows() ? ".exe" : string.Empty;
 
 string serverManifest = Path.Combine(exampleDirectory, "server", "Cargo.toml");
+string webHostManifest = Path.Combine(exampleDirectory, "web-host", "Cargo.toml");
 string clientManifest = Path.Combine(exampleDirectory, "client", "Cargo.toml");
 string serverExecutable = Path.Combine(sharedTargetDir, "debug", $"ex-client-06-server{exeSuffix}");
+string webHostExecutable = Path.Combine(sharedTargetDir, "debug", $"ex-client-06-web-host{exeSuffix}");
 
 // Provision or reuse the exact wasm-bindgen CLI matching client/Cargo.toml under artifacts-temp/tools.
 string bindgenVersion = ResolveWasmBindgenVersion(repositoryRoot, clientManifest);
@@ -47,6 +49,18 @@ IResourceBuilder<ExecutableResource> serverBuild = builder.AddExecutable(
   serverManifest,
   "--target-dir",
   sharedTargetDir);
+
+IResourceBuilder<ExecutableResource> webHostBuild = builder
+  .AddExecutable(
+    "wasm-web-client-build",
+    "cargo",
+    repositoryRoot,
+    "build",
+    "--manifest-path",
+    webHostManifest,
+    "--target-dir",
+    sharedTargetDir)
+  .WaitForCompletion(serverBuild);
 
 IResourceBuilder<ExecutableResource> wasmBuild = builder
   .AddExecutable(
@@ -82,15 +96,24 @@ IResourceBuilder<ExecutableResource> wasmBindgen = builder
     "dashboard_client")
   .WaitForCompletion(wasmBuild);
 
-// Serves both the live SignalR /dashboard hub (JSON + MessagePack) and the browser WASM UI at `/`.
-builder
+// 1. Pure SignalR backend API (JSON + MessagePack hub at /dashboard with CORS).
+IResourceBuilder<ExecutableResource> server = builder
   .AddExecutable("dashboard-server", serverExecutable, exampleDirectory)
   .WithHttpEndpoint(name: "http", env: "PORT")
   .WithHttpHealthCheck("/health", endpointName: "http")
-  .WithEnvironment("WASM_PKG_DIR", wasmOutDir)
+  .WaitForCompletion(serverBuild);
+
+// 2. Clickable browser WASM client host serving www/*, /pkg/*, and /config.json pointing at dashboard-server.
+builder
+  .AddExecutable("wasm-web-client", webHostExecutable, exampleDirectory)
+  .WithHttpEndpoint(name: "http", env: "CLIENT_PORT")
+  .WithHttpHealthCheck("/health", endpointName: "http")
   .WithEnvironment("WWW_DIR", wwwDir)
-  .WaitForCompletion(serverBuild)
-  .WaitForCompletion(wasmBindgen);
+  .WithEnvironment("WASM_PKG_DIR", wasmOutDir)
+  .WithEnvironment("SIGNALR_URL", server.GetEndpoint("http"))
+  .WaitForCompletion(webHostBuild)
+  .WaitForCompletion(wasmBindgen)
+  .WaitFor(server);
 
 builder.Build().Run();
 

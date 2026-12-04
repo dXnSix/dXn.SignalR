@@ -1,7 +1,6 @@
 use std::{
     collections::HashMap,
     net::SocketAddr,
-    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU32, Ordering},
         Arc, Mutex,
@@ -38,6 +37,8 @@ use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 
 const TOKEN_PREFIX: &str = "dxn-secret-gen-";
+const ADMIN_TOKEN_PREFIX: &str = "dxn-admin-gen-";
+const USER_TOKEN_PREFIX: &str = "dxn-user-gen-";
 const CLAIM_TOKEN_GEN: &str = "dxn:token_gen";
 const CLAIM_CLIENT_APP: &str = "dxn:client_app";
 const CLAIM_CORRELATION_ID: &str = "dxn:correlation_id";
@@ -72,12 +73,6 @@ struct RustClientStatus {
     correlation_id: String,
     rotations_observed: u32,
     last_seen_ms: u64,
-}
-
-#[derive(Clone)]
-struct StaticAssets {
-    web_root: PathBuf,
-    vendor_dir: PathBuf,
 }
 
 struct AuthState {
@@ -311,16 +306,7 @@ fn parse_query_param(query: Option<&str>, key: &str) -> Option<String> {
 }
 
 fn is_public_path(path: &str) -> bool {
-    matches!(
-        path,
-        "/" | "/app.js"
-            | "/style.css"
-            | "/health"
-            | "/api/token"
-            | "/api/rust-status"
-            | "/vendor/signalr.min.js"
-            | "/vendor/signalr-protocol-msgpack.min.js"
-    )
+    matches!(path, "/" | "/health" | "/api/token" | "/api/rust-status")
 }
 
 async fn bearer_auth_middleware(
@@ -365,6 +351,16 @@ async fn bearer_auth_middleware(
             "service".to_string(),
             generation,
         )
+    } else if let Some(gen_str) = token.strip_prefix(ADMIN_TOKEN_PREFIX) {
+        let Ok(generation) = gen_str.parse::<u32>() else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        ("alice-admin".to_string(), "admin".to_string(), generation)
+    } else if let Some(gen_str) = token.strip_prefix(USER_TOKEN_PREFIX) {
+        let Ok(generation) = gen_str.parse::<u32>() else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        ("bob-user".to_string(), "user".to_string(), generation)
     } else if let Some(claims) = auth_state.lookup_jwt(&token) {
         (claims.user, claims.role, claims.token_generation)
     } else {
@@ -451,67 +447,6 @@ async fn rust_status_handler(State(auth_state): State<Arc<AuthState>>) -> Json<s
     Json(auth_state.rust_status_json())
 }
 
-fn content_type_for(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("json") => "application/json; charset=utf-8",
-        _ => "application/octet-stream",
-    }
-}
-
-async fn serve_file(path: PathBuf) -> Response {
-    match tokio::task::spawn_blocking(move || std::fs::read(&path).map(|bytes| (path, bytes))).await
-    {
-        Ok(Ok((path, bytes))) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, content_type_for(&path))
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(axum::body::Body::from(bytes))
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-        _ => (StatusCode::NOT_FOUND, "File not found").into_response(),
-    }
-}
-
-async fn serve_index(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("index.html")).await
-}
-
-async fn serve_app_js(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("app.js")).await
-}
-
-async fn serve_style_css(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("style.css")).await
-}
-
-async fn serve_signalr_vendor(State(assets): State<StaticAssets>) -> Response {
-    serve_file(
-        assets
-            .vendor_dir
-            .join("@microsoft")
-            .join("signalr")
-            .join("dist")
-            .join("browser")
-            .join("signalr.min.js"),
-    )
-    .await
-}
-
-async fn serve_msgpack_vendor(State(assets): State<StaticAssets>) -> Response {
-    serve_file(
-        assets
-            .vendor_dir
-            .join("@microsoft")
-            .join("signalr-protocol-msgpack")
-            .join("dist")
-            .join("browser")
-            .join("signalr-protocol-msgpack.min.js"),
-    )
-    .await
-}
-
 fn env_port(name: &str) -> Option<u16> {
     std::env::var(name)
         .ok()
@@ -565,17 +500,6 @@ async fn serve_tls_router(
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    let web_root = std::env::var("WEB_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("web"));
-    let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
-    let assets = StaticAssets {
-        web_root,
-        vendor_dir,
-    };
-
     let auth_state = Arc::new(AuthState::default());
     let lifetime = Arc::new(DefaultHubLifetimeManager::new());
     let hub = Arc::new(SecurityHub::new(auth_state.clone()));
@@ -623,17 +547,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let http_dispatcher = Arc::new(HttpConnectionDispatcher::new(manager));
 
-    let static_router = Router::new()
-        .route("/", get(serve_index))
-        .route("/app.js", get(serve_app_js))
-        .route("/style.css", get(serve_style_css))
-        .route("/vendor/signalr.min.js", get(serve_signalr_vendor))
-        .route(
-            "/vendor/signalr-protocol-msgpack.min.js",
-            get(serve_msgpack_vendor),
-        )
-        .with_state(assets);
-
     let api_router = Router::new()
         .route(
             "/api/token",
@@ -644,16 +557,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let signalr_router = Router::new()
         .route(
+            "/",
+            get(|| async {
+                Json(serde_json::json!({
+                    "service": "security-server",
+                    "role": "signalr-backend-api",
+                    "hubs": ["/secure", "/direct"],
+                    "auth": "Bearer token required on hubs",
+                    "tls": "rustls HTTPS/WSS on HTTPS_PORT",
+                    "health": "/health"
+                }))
+            }),
+        )
+        .route(
             "/health",
             get(|| async {
                 Json(serde_json::json!({
                     "status": "ready",
-                    "hubs": ["/secure", "/direct"],
-                    "ui": "/"
+                    "hubs": ["/secure", "/direct"]
                 }))
             }),
         )
-        .merge(static_router)
         .merge(api_router)
         .map_connection_handler(
             "/secure",
@@ -699,7 +623,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let http_addr = SocketAddr::from(([127, 0, 0, 1], http_port));
     let http_listener = TcpListener::bind(http_addr).await?;
     let bound_http = http_listener.local_addr()?;
-    log::info!("security-server HTTP listening on http://{bound_http} (UI: /, /health)");
+    log::info!(
+        "security-server HTTP listening on http://{bound_http} (JSON info: /, health: /health)"
+    );
 
     axum::serve(http_listener, signalr_router)
         .with_graceful_shutdown(async {

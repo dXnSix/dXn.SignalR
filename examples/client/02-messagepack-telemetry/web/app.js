@@ -28,8 +28,6 @@
   let points = [];
   let recentSamples = [];
   let currentThreshold = 85.0;
-  let browserSeq = 10000;
-  let connection = null;
 
   function setStatus(label, kind) {
     connBadge.className = `badge badge-${kind}`;
@@ -40,6 +38,13 @@
     sendBatchBtn.disabled = !enabled;
     applyThresholdBtn.disabled = !enabled;
     pushSampleBtn.disabled = !enabled;
+  }
+
+  function escapeHtml(text) {
+    return String(text)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
   }
 
   function updateThresholdDisplay(val) {
@@ -129,76 +134,50 @@
     renderSamplesTable();
   }
 
-  function escapeHtml(text) {
-    return String(text)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;");
+  async function postJson(url, body) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return resp.json();
   }
 
   async function boot() {
-    setStatus("Connecting (MessagePack)...", "warn");
-    connection = new signalR.HubConnectionBuilder()
-      .withUrl("/telemetry")
-      .withHubProtocol(new signalR.protocols.msgpack.MessagePackHubProtocol())
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Information)
-      .build();
+    setStatus("Connecting (Rust MessagePack)...", "warn");
+    try {
+      const resp = await fetch("/api/state");
+      const state = await resp.json();
+      kpiSamples.textContent = String(state.totalSamples ?? 0);
+      kpiAlerts.textContent = String(state.totalAlerts ?? 0);
+      kpiProtocol.textContent = state.protocol || "messagepack";
+      updateThresholdDisplay(state.alertThreshold ?? 85.0);
+      for (const s of state.recentSamples || []) recordSample(s);
+      for (const a of (state.recentAlerts || []).slice().reverse()) prependAlert(a);
+      setStatus("Connected (Rust MessagePack)", "ok");
+      setControlsEnabled(true);
+    } catch (err) {
+      setStatus("Disconnected", "danger");
+      console.error("Failed to load state:", err);
+    }
 
-    connection.on("TelemetryUpdate", (update) => {
-      if (update.sample) {
-        recordSample(update.sample);
-      }
+    const es = new EventSource("/events");
+    es.addEventListener("telemetry", (ev) => {
+      const update = JSON.parse(ev.data);
+      if (update.sample) recordSample(update.sample);
       kpiSamples.textContent = String(update.totalSamples ?? 0);
       kpiAlerts.textContent = String(update.totalAlerts ?? 0);
       if (typeof update.alertThreshold === "number") {
         updateThresholdDisplay(update.alertThreshold);
       }
     });
-
-    connection.on("MetricAlert", (alert) => {
-      prependAlert(alert);
+    es.addEventListener("alert", (ev) => {
+      prependAlert(JSON.parse(ev.data));
     });
-
-    connection.on("ThresholdChanged", (newThreshold) => {
-      updateThresholdDisplay(newThreshold);
+    es.addEventListener("threshold", (ev) => {
+      const data = JSON.parse(ev.data);
+      updateThresholdDisplay(data.threshold);
     });
-
-    connection.onreconnecting(() => {
-      setStatus("Reconnecting...", "warn");
-      setControlsEnabled(false);
-    });
-
-    connection.onreconnected(() => {
-      setStatus("Connected (MessagePack)", "ok");
-      setControlsEnabled(true);
-    });
-
-    connection.onclose(() => {
-      setStatus("Disconnected", "danger");
-      setControlsEnabled(false);
-    });
-
-    try {
-      await connection.start();
-      setStatus("Connected (MessagePack)", "ok");
-      setControlsEnabled(true);
-
-      const stats = await connection.invoke("GetStats");
-      kpiSamples.textContent = String(stats.totalSamples ?? 0);
-      kpiAlerts.textContent = String(stats.totalAlerts ?? 0);
-      kpiProtocol.textContent = stats.protocol || "messagepack";
-      updateThresholdDisplay(stats.alertThreshold ?? 85.0);
-
-      const history = await connection.invoke("GetRecentSamples");
-      for (const s of history) recordSample(s);
-
-      const alerts = await connection.invoke("GetRecentAlerts");
-      for (const a of alerts.slice().reverse()) prependAlert(a);
-    } catch (err) {
-      setStatus("Connection Failed", "danger");
-      console.error("MessagePack hub connection failed:", err);
-    }
   }
 
   thresholdSlider.addEventListener("input", () => {
@@ -206,43 +185,28 @@
   });
 
   applyThresholdBtn.addEventListener("click", async () => {
-    if (!connection) return;
     const val = Number(thresholdSlider.value);
-    const applied = await connection.invoke("SetAlertThreshold", val);
-    updateThresholdDisplay(applied);
+    const data = await postJson("/api/threshold", { threshold: val });
+    if (data.ok) updateThresholdDisplay(data.threshold);
   });
 
   sendBatchBtn.addEventListener("click", async () => {
-    if (!connection) return;
     const count = Math.min(100, Math.max(1, Number(batchSizeInput.value) || 15));
     const includeSpike = batchSpikeInput.checked;
-    const batch = [];
-    for (let i = 0; i < count; i++) {
-      browserSeq += 1;
-      const isSpike = includeSpike && i === count - 1;
-      batch.push({
-        DeviceId: "browser-batch-node",
-        Sequence: browserSeq,
-        CpuPercent: isSpike ? 96.4 : Number((30 + Math.random() * 45).toFixed(1)),
-        MemoryMb: 2048 + i * 16,
-        Tags: ["browser", "msgpack-batch"],
-      });
+    const data = await postJson("/api/ingest-batch", { count, includeSpike });
+    if (data.ok && data.summary) {
+      const s = data.summary;
+      batchResult.textContent = `Rust MessagePack accepted ${s.acceptedCount} · avg ${s.averageCpu.toFixed(1)}% · peak ${s.peakCpu.toFixed(1)}% · total ${s.totalIngested}`;
+    } else {
+      batchResult.textContent = `Batch error: ${data.error || "unknown"}`;
     }
-    const summary = await connection.invoke("IngestBatch", batch);
-    batchResult.textContent = `Accepted ${summary.acceptedCount} · avg ${summary.averageCpu.toFixed(1)}% · peak ${summary.peakCpu.toFixed(1)}% · total ${summary.totalIngested}`;
   });
 
   pushSampleBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    browserSeq += 1;
-    const sample = {
-      DeviceId: sampleDeviceInput.value.trim() || "browser-probe-01",
-      Sequence: browserSeq,
-      CpuPercent: Number(sampleCpuInput.value) || 50.0,
-      MemoryMb: 1800,
-      Tags: ["browser", "live"],
-    };
-    await connection.send("PushSample", sample);
+    await postJson("/api/push-sample", {
+      deviceId: sampleDeviceInput.value.trim() || "rust-probe-01",
+      cpuPercent: Number(sampleCpuInput.value) || 50.0,
+    });
   });
 
   clearAlertsBtn.addEventListener("click", () => {

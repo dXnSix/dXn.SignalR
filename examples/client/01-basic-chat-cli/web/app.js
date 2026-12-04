@@ -24,10 +24,8 @@
   const membersList = document.getElementById("members-list");
   const rpcOutput = document.getElementById("rpc-output");
 
-  let connection = null;
+  let currentUser = "rust-user";
   let currentRoom = "lobby";
-  let currentUser = "browser-user";
-  let subscribed = true;
 
   function setStatus(label, kind) {
     connBadge.className = `badge badge-${kind}`;
@@ -72,7 +70,7 @@
     meta.className = "msg-meta";
     const senderSpan = document.createElement("span");
     senderSpan.className = "sender";
-    senderSpan.textContent = msg.sender === "rust-bot" ? "rust-bot (Rust Client)" : msg.sender;
+    senderSpan.textContent = msg.sender === "rust-bot" ? "rust-bot (Rust Peer)" : msg.sender;
     const timeSpan = document.createElement("span");
     timeSpan.className = "muted";
     timeSpan.textContent = formatTime(msg.sentAtMs);
@@ -91,33 +89,18 @@
     rpcOutput.textContent = `// ${title} (${formatTime()})\n${JSON.stringify(payload, null, 2)}`;
   }
 
-  function showHubError(err) {
+  function showHubError(payload) {
     hubErrorBanner.classList.remove("hidden");
-    hubErrorText.textContent = err?.message || String(err);
-    showInspector("HubException", { error: err?.message || String(err) });
+    hubErrorText.textContent = payload?.serverMessage || payload?.error || String(payload);
+    showInspector("HubException (ErrorKind::Hub)", payload);
   }
 
   function clearHubError() {
     hubErrorBanner.classList.add("hidden");
   }
 
-  function handleReceiveMessage(msg) {
-    appendMessage(msg);
-    refreshStats().catch(() => {});
-  }
-
-  function applySubscription() {
-    if (!connection) return;
-    connection.off("ReceiveMessage", handleReceiveMessage);
-    if (subscribed) {
-      connection.on("ReceiveMessage", handleReceiveMessage);
-      subState.textContent = "Registered (live updates ON)";
-    } else {
-      subState.textContent = "Unregistered (ReceiveMessage muted)";
-    }
-  }
-
   function renderStats(stats) {
+    if (!stats) return;
     statMessages.textContent = String(stats.messageCount ?? 0);
     statConns.textContent = String(stats.activeConnections ?? 0);
     membersList.innerHTML = "";
@@ -137,172 +120,175 @@
     }
   }
 
-  async function refreshStats() {
-    if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
-    const stats = await connection.invoke("RoomStats", currentRoom);
-    renderStats(stats);
-    return stats;
-  }
-
-  async function connectAndJoin() {
-    clearHubError();
-    currentUser = usernameInput.value.trim() || "browser-user";
-    currentRoom = roomInput.value.trim() || "lobby";
-    activeRoomLabel.textContent = `#${currentRoom}`;
-
-    setStatus("Connecting...", "warn");
-    connection = new signalR.HubConnectionBuilder()
-      .withUrl("/chat")
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Information)
-      .build();
-
-    connection.on("UserJoined", (user, room) => {
-      appendSystem(`${user} joined #${room}`);
-      refreshStats().catch(() => {});
-    });
-
-    connection.on("UserLeft", (user, room) => {
-      appendSystem(`${user} left #${room}`);
-      refreshStats().catch(() => {});
-    });
-
-    applySubscription();
-
-    connection.onreconnecting(() => {
-      setStatus("Reconnecting...", "warn");
-      appendSystem("Transport interrupted — attempting automatic reconnect...");
-    });
-
-    connection.onreconnected(async (newId) => {
-      setStatus("Connected", "ok");
-      connIdEl.textContent = `conn: ${newId || "—"}`;
-      appendSystem(`Reconnected (${newId}); rejoining #${currentRoom}...`);
-      await connection.invoke("JoinRoom", currentRoom, currentUser);
-      await refreshStats();
-    });
-
-    connection.onclose(() => {
+  function applyStatus(status) {
+    if (status.username) {
+      currentUser = status.username;
+      usernameInput.value = status.username;
+    }
+    if (status.room) {
+      currentRoom = status.room;
+      roomInput.value = status.room;
+      activeRoomLabel.textContent = `#${status.room}`;
+    }
+    if (typeof status.subscribed === "boolean") {
+      subToggle.checked = status.subscribed;
+      subState.textContent = status.subscribed
+        ? "Registered (live updates ON)"
+        : "Unregistered (ReceiveMessage muted)";
+    }
+    if (status.connected) {
+      setStatus("Connected (Rust Client)", "ok");
+      connIdEl.textContent = `conn: ${status.connectionId || "—"}`;
+      setConnectedUi(true);
+    } else {
       setStatus("Disconnected", "idle");
       connIdEl.textContent = "conn: —";
       setConnectedUi(false);
+    }
+  }
+
+  async function postJson(url, body) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? "{}" : JSON.stringify(body),
     });
+    return resp.json();
+  }
 
-    try {
-      await connection.start();
-      setStatus("Connected", "ok");
-      connIdEl.textContent = `conn: ${connection.connectionId || "—"}`;
-      setConnectedUi(true);
+  async function refreshStats() {
+    const data = await postJson("/api/stats");
+    if (data.ok && data.result) {
+      renderStats(data.result);
+      return data.result;
+    }
+    return null;
+  }
 
-      const history = await connection.invoke("JoinRoom", currentRoom, currentUser);
-      chatFeed.innerHTML = "";
-      appendSystem(`Joined #${currentRoom} as ${currentUser} (${history.length} prior messages)`);
-      for (const msg of history) {
-        appendMessage(msg);
-      }
-      const stats = await refreshStats();
-      showInspector("JoinRoom + RoomStats", { historyCount: history.length, stats });
-      msgInput.focus();
-    } catch (err) {
+  async function loadInitialState() {
+    const resp = await fetch("/api/state");
+    const state = await resp.json();
+    applyStatus(state);
+    chatFeed.innerHTML = "";
+    for (const msg of state.messages || []) {
+      appendMessage(msg);
+    }
+    if (state.stats) {
+      renderStats(state.stats);
+    }
+    showInspector("Rust dxn-signalr-client State", {
+      connected: state.connected,
+      connectionId: state.connectionId,
+      serverUrl: state.serverUrl,
+      room: state.room,
+      username: state.username,
+    });
+  }
+
+  function connectSse() {
+    const es = new EventSource("/events");
+    es.addEventListener("message", (ev) => {
+      const msg = JSON.parse(ev.data);
+      appendMessage(msg);
+      refreshStats().catch(() => {});
+    });
+    es.addEventListener("system", (ev) => {
+      const data = JSON.parse(ev.data);
+      appendSystem(data.text);
+      refreshStats().catch(() => {});
+    });
+    es.addEventListener("status", (ev) => {
+      applyStatus(JSON.parse(ev.data));
+    });
+    es.addEventListener("stats", (ev) => {
+      renderStats(JSON.parse(ev.data));
+    });
+  }
+
+  connectBtn.addEventListener("click", async () => {
+    clearHubError();
+    setStatus("Connecting...", "warn");
+    const data = await postJson("/api/connect", {
+      username: usernameInput.value.trim() || "rust-user",
+      room: roomInput.value.trim() || "lobby",
+    });
+    if (!data.ok) {
       setStatus("Error", "danger");
-      showHubError(err);
-      setConnectedUi(false);
+      showHubError(data);
+      return;
     }
-  }
+    applyStatus(data.status);
+    chatFeed.innerHTML = "";
+    appendSystem(`Joined #${currentRoom} as ${currentUser} via Rust dxn-signalr-client`);
+    for (const msg of data.history || []) appendMessage(msg);
+    renderStats(data.stats);
+    showInspector("JoinRoom + RoomStats", { historyCount: (data.history || []).length, stats: data.stats });
+    msgInput.focus();
+  });
 
-  async function disconnect() {
-    if (!connection) return;
-    try {
-      if (connection.state === signalR.HubConnectionState.Connected) {
-        await connection.invoke("LeaveRoom", currentRoom, currentUser);
-      }
-      await connection.stop();
-      appendSystem(`Left #${currentRoom} and disconnected cleanly.`);
-    } catch (err) {
-      showHubError(err);
-    } finally {
-      connection = null;
-      setConnectedUi(false);
-    }
-  }
+  disconnectBtn.addEventListener("click", async () => {
+    clearHubError();
+    const data = await postJson("/api/disconnect");
+    if (data.status) applyStatus(data.status);
+  });
 
-  async function sendChat(useInvoke) {
-    if (!connection) return;
+  async function sendChat(mode) {
     const text = msgInput.value.trim();
     if (!text) return;
     clearHubError();
-    try {
-      if (useInvoke) {
-        await connection.invoke("SendMessage", currentRoom, currentUser, text);
-        showInspector("invoke('SendMessage')", { mode: "request/response", room: currentRoom, text });
-      } else {
-        await connection.send("SendMessage", currentRoom, currentUser, text);
-        showInspector("send('SendMessage')", { mode: "fire-and-forget", room: currentRoom, text });
-      }
-      msgInput.value = "";
-      msgInput.focus();
-    } catch (err) {
-      showHubError(err);
+    const data = await postJson("/api/send", { text, mode });
+    if (!data.ok) {
+      showHubError(data);
+      return;
     }
+    showInspector(`Rust ${data.mode}`, data);
+    msgInput.value = "";
+    msgInput.focus();
   }
-
-  connectBtn.addEventListener("click", connectAndJoin);
-  disconnectBtn.addEventListener("click", disconnect);
 
   chatForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    sendChat(false);
+    sendChat("send");
   });
 
-  invokeBtn.addEventListener("click", () => sendChat(true));
+  invokeBtn.addEventListener("click", () => sendChat("invoke"));
 
-  subToggle.addEventListener("change", () => {
-    subscribed = subToggle.checked;
-    applySubscription();
-    appendSystem(
-      subscribed
-        ? "Re-registered ReceiveMessage callback (live updates resumed)."
-        : "Unregistered ReceiveMessage callback (incoming messages ignored until re-enabled)."
-    );
+  subToggle.addEventListener("change", async () => {
+    const enabled = subToggle.checked;
+    const data = await postJson("/api/subscription", { enabled });
+    subState.textContent = data.subscribed
+      ? "Registered (live updates ON)"
+      : "Unregistered (ReceiveMessage muted)";
+    showInspector("ReceiveMessage Callback", data);
   });
 
   historyBtn.addEventListener("click", async () => {
-    if (!connection) return;
     clearHubError();
-    const history = await connection.invoke("GetHistory", currentRoom);
+    const data = await postJson("/api/history");
+    if (!data.ok) return showHubError(data);
     chatFeed.innerHTML = "";
-    for (const msg of history) appendMessage(msg);
-    showInspector("GetHistory", { room: currentRoom, count: history.length });
+    for (const msg of data.messages || []) appendMessage(msg);
+    showInspector("GetHistory (Rust invoke_with_args)", { room: data.room, count: data.messages.length });
   });
 
   whoamiBtn.addEventListener("click", async () => {
-    if (!connection) return;
     clearHubError();
-    const info = await connection.invoke("WhoAmI");
-    showInspector("WhoAmI", info);
+    const data = await postJson("/api/whoami");
+    if (!data.ok) return showHubError(data);
+    showInspector("WhoAmI (Rust invoke)", data.result);
   });
 
   statsBtn.addEventListener("click", async () => {
-    if (!connection) return;
     clearHubError();
     const stats = await refreshStats();
-    showInspector("RoomStats", stats);
+    if (stats) showInspector("RoomStats (Rust invoke_with_args)", stats);
   });
 
   hubExcBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    try {
-      await connection.invoke(
-        "SendMessage",
-        currentRoom,
-        currentUser,
-        "Testing server moderation with a forbidden keyword"
-      );
-    } catch (err) {
-      showHubError(err);
-    }
+    const data = await postJson("/api/hub-exception");
+    showHubError(data);
   });
 
-  // Auto-connect on load so clicking the Aspire Dashboard link works immediately.
-  connectAndJoin();
+  connectSse();
+  loadInitialState();
 })();

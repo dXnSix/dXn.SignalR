@@ -1,6 +1,5 @@
 use std::{
     net::SocketAddr,
-    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -9,7 +8,7 @@ use std::{
 };
 
 use axum::{
-    extract::{Path as AxumPath, Request, State},
+    extract::Request,
     http::{header, HeaderName, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -44,12 +43,6 @@ pub struct DashboardMetric {
 pub struct DashboardEvent {
     pub kind: String,
     pub message: String,
-}
-
-#[derive(Clone)]
-struct StaticPaths {
-    www_dir: PathBuf,
-    wasm_pkg_dir: PathBuf,
 }
 
 #[derive(Default)]
@@ -144,15 +137,32 @@ impl DashboardHub {
     }
 }
 
-fn add_cors_headers(resp: &mut Response) {
+fn add_cors_headers(
+    resp: &mut Response,
+    origin: Option<&HeaderValue>,
+    requested_headers: Option<&HeaderValue>,
+) {
     let headers = resp.headers_mut();
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
-    );
+    if let Some(origin) = origin {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+            HeaderValue::from_static("true"),
+        );
+        headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    } else {
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            HeaderValue::from_static("*"),
+        );
+    }
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("*"),
+        requested_headers.cloned().unwrap_or_else(|| {
+            HeaderValue::from_static(
+                "content-type, authorization, x-requested-with, x-signalr-user-agent",
+            )
+        }),
     );
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
@@ -165,60 +175,19 @@ fn add_cors_headers(resp: &mut Response) {
 }
 
 async fn cors_middleware(req: Request, next: Next) -> Response {
+    let origin = req.headers().get(header::ORIGIN).cloned();
+    let requested_headers = req
+        .headers()
+        .get(header::ACCESS_CONTROL_REQUEST_HEADERS)
+        .cloned();
     if req.method() == Method::OPTIONS {
         let mut resp = StatusCode::NO_CONTENT.into_response();
-        add_cors_headers(&mut resp);
+        add_cors_headers(&mut resp, origin.as_ref(), requested_headers.as_ref());
         return resp;
     }
     let mut resp = next.run(req).await;
-    add_cors_headers(&mut resp);
+    add_cors_headers(&mut resp, origin.as_ref(), requested_headers.as_ref());
     resp
-}
-
-fn content_type_for(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        Some("wasm") => "application/wasm",
-        Some("css") => "text/css; charset=utf-8",
-        Some("json") => "application/json; charset=utf-8",
-        _ => "application/octet-stream",
-    }
-}
-
-async fn serve_file(path: PathBuf) -> Response {
-    match tokio::task::spawn_blocking(move || std::fs::read(&path).map(|bytes| (path, bytes))).await
-    {
-        Ok(Ok((path, bytes))) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, content_type_for(&path))
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(axum::body::Body::from(bytes))
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-        _ => (StatusCode::NOT_FOUND, "File not found").into_response(),
-    }
-}
-
-async fn serve_index(State(paths): State<StaticPaths>) -> Response {
-    serve_file(paths.www_dir.join("index.html")).await
-}
-
-async fn serve_app_js(State(paths): State<StaticPaths>) -> Response {
-    serve_file(paths.www_dir.join("app.js")).await
-}
-
-async fn serve_style_css(State(paths): State<StaticPaths>) -> Response {
-    serve_file(paths.www_dir.join("style.css")).await
-}
-
-async fn serve_pkg_file(
-    State(paths): State<StaticPaths>,
-    AxumPath(filename): AxumPath<String>,
-) -> Response {
-    if filename.contains("..") || filename.contains('/') || filename.contains('\\') {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    serve_file(paths.wasm_pkg_dir.join(filename)).await
 }
 
 fn env_port() -> u16 {
@@ -231,17 +200,6 @@ fn env_port() -> u16 {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-
-    let www_dir = std::env::var("WWW_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("www"));
-    let wasm_pkg_dir = std::env::var("WASM_PKG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("www/pkg"));
-    let static_paths = StaticPaths {
-        www_dir,
-        wasm_pkg_dir,
-    };
 
     let state = Arc::new(DashboardState::default());
     let lifetime = Arc::new(DefaultHubLifetimeManager::new());
@@ -309,25 +267,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let http_dispatcher = Arc::new(HttpConnectionDispatcher::new(manager));
 
-    let static_router = Router::new()
-        .route("/", get(serve_index))
-        .route("/app.js", get(serve_app_js))
-        .route("/style.css", get(serve_style_css))
-        .route("/pkg/{file}", get(serve_pkg_file))
-        .with_state(static_paths);
-
     let app = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                Json(serde_json::json!({
+                    "service": "dashboard-server",
+                    "role": "signalr-backend-api",
+                    "hubs": ["/dashboard"],
+                    "protocols": ["json", "messagepack"],
+                    "cors": "enabled",
+                    "health": "/health"
+                }))
+            }),
+        )
         .route(
             "/health",
             get(|| async {
                 Json(serde_json::json!({
                     "status": "ready",
                     "hub": "/dashboard",
-                    "ui": "/"
+                    "protocols": ["json", "messagepack"]
                 }))
             }),
         )
-        .merge(static_router)
         .map_connection_handler(
             "/dashboard",
             http_dispatcher,
@@ -339,7 +302,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from(([127, 0, 0, 1], env_port()));
     let listener = TcpListener::bind(addr).await?;
     let bound = listener.local_addr()?;
-    log::info!("dashboard-server listening on http://{bound} (UI: /, Hub: /dashboard)");
+    log::info!(
+        "dashboard-server listening on http://{bound} (SignalR hub: /dashboard, protocols: json + messagepack)"
+    );
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

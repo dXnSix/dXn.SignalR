@@ -2,7 +2,6 @@ use std::{
     collections::{HashMap, VecDeque},
     future::Future,
     net::SocketAddr,
-    path::{Path, PathBuf},
     pin::Pin,
     sync::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -14,10 +13,10 @@ use std::{
 
 use axum::{
     body::Body,
-    extract::{Request, State},
-    http::{header, Method, StatusCode},
+    extract::Request,
+    http::{Method, StatusCode},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::get,
     Json, Router,
 };
@@ -63,12 +62,6 @@ pub struct RustCycleEvent {
     pub connection_id: String,
     pub detail: String,
     pub timestamp_ms: u64,
-}
-
-#[derive(Clone)]
-struct StaticAssets {
-    web_root: PathBuf,
-    vendor_dir: PathBuf,
 }
 
 #[derive(Clone, Copy)]
@@ -875,67 +868,6 @@ async fn socket_tracking_middleware(
     resp
 }
 
-fn content_type_for(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("json") => "application/json; charset=utf-8",
-        _ => "application/octet-stream",
-    }
-}
-
-async fn serve_file(path: PathBuf) -> Response {
-    match tokio::task::spawn_blocking(move || std::fs::read(&path).map(|bytes| (path, bytes))).await
-    {
-        Ok(Ok((path, bytes))) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, content_type_for(&path))
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from(bytes))
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-        _ => (StatusCode::NOT_FOUND, "File not found").into_response(),
-    }
-}
-
-async fn serve_index(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("index.html")).await
-}
-
-async fn serve_app_js(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("app.js")).await
-}
-
-async fn serve_style_css(State(assets): State<StaticAssets>) -> Response {
-    serve_file(assets.web_root.join("style.css")).await
-}
-
-async fn serve_signalr_vendor(State(assets): State<StaticAssets>) -> Response {
-    serve_file(
-        assets
-            .vendor_dir
-            .join("@microsoft")
-            .join("signalr")
-            .join("dist")
-            .join("browser")
-            .join("signalr.min.js"),
-    )
-    .await
-}
-
-async fn serve_msgpack_vendor(State(assets): State<StaticAssets>) -> Response {
-    serve_file(
-        assets
-            .vendor_dir
-            .join("@microsoft")
-            .join("signalr-protocol-msgpack")
-            .join("dist")
-            .join("browser")
-            .join("signalr-protocol-msgpack.min.js"),
-    )
-    .await
-}
-
 fn env_port() -> u16 {
     std::env::var("PORT")
         .ok()
@@ -1006,40 +938,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut stateful_opts = HttpConnectionDispatcherOptions::new();
     stateful_opts.allow_stateful_reconnects = true;
 
-    let web_root = std::env::var("WEB_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("web"));
-    let vendor_dir = std::env::var("SIGNALR_VENDOR_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("../../../tools-node/node_modules"));
-    let assets = StaticAssets {
-        web_root,
-        vendor_dir,
-    };
-
-    let static_router = Router::new()
-        .route("/", get(serve_index))
-        .route("/app.js", get(serve_app_js))
-        .route("/style.css", get(serve_style_css))
-        .route("/vendor/signalr.min.js", get(serve_signalr_vendor))
-        .route(
-            "/vendor/signalr-protocol-msgpack.min.js",
-            get(serve_msgpack_vendor),
-        )
-        .with_state(assets);
-
     let app = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                Json(serde_json::json!({
+                    "service": "resilient-server",
+                    "role": "signalr-backend-api",
+                    "hubs": ["/resilient", "/standard"],
+                    "features": ["stateful-reconnect", "abortable-tcp-fault-injection"],
+                    "health": "/health"
+                }))
+            }),
+        )
         .route(
             "/health",
             get(|| async {
                 Json(serde_json::json!({
                     "status": "ready",
-                    "hubs": ["/resilient", "/standard"],
-                    "ui": "/"
+                    "hubs": ["/resilient", "/standard"]
                 }))
             }),
         )
-        .merge(static_router)
         .map_connection_handler(
             "/resilient",
             http_dispatcher.clone(),
@@ -1060,7 +980,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from(([127, 0, 0, 1], env_port()));
     let listener = TcpListener::bind(addr).await?;
     let bound = listener.local_addr()?;
-    log::info!("resilient-server listening on http://{bound} (UI: /, hubs: /resilient, /standard)");
+    log::info!(
+        "resilient-server listening on http://{bound} (SignalR hubs: /resilient, /standard, health: /health)"
+    );
 
     let next_socket_id = Arc::new(AtomicU64::new(1));
     let ctrl_c = tokio::signal::ctrl_c();

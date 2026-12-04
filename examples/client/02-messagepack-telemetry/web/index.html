@@ -10,7 +10,7 @@
   <div class="shell">
     <header class="topbar">
       <div>
-        <div class="eyebrow">dXn.SignalR · Client Example 02</div>
+        <div class="eyebrow">dXn.SignalR · Client Example 02 · Hosted by Rust dxn-signalr-client</div>
         <h1>Live MessagePack Telemetry Dashboard</h1>
       </div>
       <div class="status-cluster">
@@ -23,7 +23,7 @@
       <div class="kpi-card">
         <span class="kpi-label">Latest CPU Load</span>
         <strong id="kpi-cpu" class="kpi-value">--%</strong>
-        <span id="kpi-device" class="muted small">Waiting for Rust sensor...</span>
+        <span id="kpi-device" class="muted small">Waiting for Rust MessagePack client...</span>
       </div>
       <div class="kpi-card">
         <span class="kpi-label">Total Samples Ingested</span>
@@ -38,7 +38,7 @@
       <div class="kpi-card">
         <span class="kpi-label">Negotiated Wire Protocol</span>
         <strong id="kpi-protocol" class="kpi-value ok-text">--</strong>
-        <span class="muted small">PascalCase + camelCase DTOs</span>
+        <span class="muted small">Rust dxn-signalr-client (MessagePack)</span>
       </div>
     </section>
 
@@ -47,8 +47,8 @@
         <section class="panel">
           <div class="panel-header">
             <div>
-              <h2>Live CPU % Stream (Rust MessagePack Sensor + Browser)</h2>
-              <p class="muted small">Updating every 2s from the always-running Rust <code>dxn-signalr-client</code> sensor over binary MessagePack.</p>
+              <h2>Live CPU % Stream (Rust MessagePack Client)</h2>
+              <p class="muted small">Every event and action flows through the live Rust <code>dxn-signalr-client</code> (<code>with_messagepack_protocol()</code>) against <code>telemetry-server</code> and streams to this UI via SSE.</p>
             </div>
             <span class="muted small mono" id="chart-count">0 pts</span>
           </div>
@@ -76,7 +76,7 @@
         </section>
 
         <section class="panel">
-          <h2>Interactive MessagePack Controls</h2>
+          <h2>Interactive Rust MessagePack Controls</h2>
           <div class="controls-grid">
             <div class="control-box">
               <h3>Send Batch (<code>IngestBatch</code>)</h3>
@@ -90,7 +90,7 @@
                 </label>
               </div>
               <button id="send-batch-btn" class="btn btn-primary" type="button" disabled>Send MessagePack Batch</button>
-              <div id="batch-result" class="mono small muted">No browser batch sent yet.</div>
+              <div id="batch-result" class="mono small muted">No manual batch sent yet.</div>
             </div>
 
             <div class="control-box">
@@ -100,13 +100,13 @@
                 <span id="threshold-val" class="mono accent">85%</span>
               </div>
               <button id="apply-threshold-btn" class="btn btn-secondary" type="button" disabled>Apply Server Threshold</button>
-              <div class="small muted">Applies live to both the Rust sensor &amp; browser pushes.</div>
+              <div class="small muted">Executed via Rust <code>invoke_with_args</code> over MessagePack.</div>
             </div>
 
             <div class="control-box">
               <h3>Push Single Sample (<code>PushSample</code>)</h3>
               <div class="inline-row">
-                <input id="sample-device" type="text" value="browser-probe-01" />
+                <input id="sample-device" type="text" value="rust-probe-01" />
                 <input id="sample-cpu" type="number" min="1" max="100" step="0.5" value="91.5" />
               </div>
               <button id="push-sample-btn" class="btn" type="button" disabled>Push Sample (Fire &amp; Forget)</button>
@@ -139,14 +139,12 @@
           <button id="clear-alerts-btn" class="btn btn-sm" type="button">Clear</button>
         </div>
         <div id="alerts-feed" class="alerts-feed">
-          <div class="muted small">Listening for <code>MetricAlert</code> callbacks...</div>
+          <div class="muted small">Listening for Rust <code>MetricAlert</code> callbacks...</div>
         </div>
       </aside>
     </main>
   </div>
 
-  <script src="/vendor/signalr.min.js"></script>
-  <script src="/vendor/signalr-protocol-msgpack.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

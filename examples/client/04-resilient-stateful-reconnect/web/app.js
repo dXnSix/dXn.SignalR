@@ -9,6 +9,8 @@
   const cntRecv = document.getElementById("cnt-recv");
   const cntDrops = document.getElementById("cnt-drops");
   const cntGaps = document.getElementById("cnt-gaps");
+  const pauseBtn = document.getElementById("pause-btn");
+  const resumeBtn = document.getElementById("resume-btn");
   const burstDropBtn = document.getElementById("burst-drop-btn");
   const dropOnlyBtn = document.getElementById("drop-only-btn");
   const pingBtn = document.getElementById("ping-btn");
@@ -19,13 +21,6 @@
   const rustLog = document.getElementById("rust-log");
   const clearBrowserLog = document.getElementById("clear-browser-log");
 
-  let connection = null;
-  let initialConnId = null;
-  let sentCount = 0;
-  let recvCount = 0;
-  let dropCount = 0;
-  let pingSeq = 0;
-  let burstCounter = 0;
   const batchExpected = new Map();
 
   function setStatus(label, kind) {
@@ -33,25 +28,15 @@
     connBadge.innerHTML = `<span class="dot"></span>${label}`;
   }
 
-  function setControls(connected) {
-    connectBtn.disabled = connected;
-    disconnectBtn.disabled = !connected;
-    hubMode.disabled = connected;
-    burstDropBtn.disabled = !connected;
-    dropOnlyBtn.disabled = !connected;
-    pingBtn.disabled = !connected;
-    msgInput.disabled = !connected;
-    sendMsgBtn.disabled = !connected;
+  function ts(ms) {
+    const d = ms ? new Date(ms) : new Date();
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   }
 
-  function ts() {
-    return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  }
-
-  function addBrowserLog(text, kind = "accent") {
+  function addLog(entry) {
     const div = document.createElement("div");
-    div.className = `log-item log-${kind}`;
-    div.textContent = `[${ts()}] ${text}`;
+    div.className = `log-item log-${entry.kind || "accent"}`;
+    div.textContent = `[${ts(entry.timestampMs)}] ${entry.text}`;
     browserLog.prepend(div);
     while (browserLog.childElementCount > 80) browserLog.lastElementChild.remove();
   }
@@ -59,10 +44,7 @@
   function addRustLog(ev) {
     const div = document.createElement("div");
     div.className = "log-item log-purple";
-    const t = ev.timestampMs
-      ? new Date(ev.timestampMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-      : ts();
-    div.textContent = `[${t}] [${ev.phase}] conn=${ev.connectionId} — ${ev.detail}`;
+    div.textContent = `[${ts(ev.timestampMs)}] [${ev.phase}] conn=${ev.connectionId} — ${ev.detail}`;
     rustLog.prepend(div);
     while (rustLog.childElementCount > 40) rustLog.lastElementChild.remove();
   }
@@ -79,149 +61,130 @@
     cntGaps.className = gaps === 0 ? "ok-text" : "warn-text";
   }
 
-  async function connect() {
-    const mode = hubMode.value;
-    const isStateful = mode === "resilient";
-    setStatus(`Connecting to /${mode}...`, "warn");
+  function applyState(state) {
+    if (!state) return;
+    if (state.mode) hubMode.value = state.mode;
+    connIdEl.textContent = state.connectionId || "—";
+    cntSent.textContent = String(state.sentCount ?? 0);
+    cntRecv.textContent = String(state.recvCount ?? 0);
+    cntDrops.textContent = String(state.dropCount ?? 0);
 
-    const builder = new signalR.HubConnectionBuilder()
-      .withUrl(`/${mode}`)
-      .withAutomaticReconnect([0, 250, 750, 1500, 3000])
-      .configureLogging(signalR.LogLevel.Information);
+    const connected = Boolean(state.connected);
+    const paused = Boolean(state.paused);
+    const live = connected && !paused;
 
-    if (isStateful && typeof builder.withStatefulReconnect === "function") {
-      builder.withStatefulReconnect({ bufferSize: 256 * 1024 });
+    if (paused) {
+      setStatus(`Paused (/${state.mode})`, "warn");
+    } else if (connected) {
+      setStatus(`Connected (/${state.mode})`, "ok");
+    } else {
+      setStatus("Disconnected", "idle");
     }
 
-    connection = builder.build();
+    const cont = state.idContinuity || "—";
+    idMatchBadge.textContent = `ID Continuity: ${cont}`;
+    if (cont.includes("IDENTICAL")) idMatchBadge.className = "badge badge-ok";
+    else if (cont.includes("FRESH")) idMatchBadge.className = "badge badge-warn";
+    else idMatchBadge.className = "badge badge-info";
 
-    connection.on("ServerEvent", (ev) => {
-      recvCount += 1;
-      cntRecv.textContent = String(recvCount);
-      const tracker = batchExpected.get(ev.batch);
-      if (tracker) {
-        tracker.seen.add(ev.sequence);
-      }
-      addBrowserLog(`ServerEvent <- batch="${ev.batch}" seq=#${ev.sequence}`, "ok");
+    connectBtn.disabled = connected;
+    disconnectBtn.disabled = !connected;
+    hubMode.disabled = connected;
+    pauseBtn.disabled = !live;
+    resumeBtn.disabled = !paused;
+    burstDropBtn.disabled = !live;
+    dropOnlyBtn.disabled = !live;
+    pingBtn.disabled = !live;
+    msgInput.disabled = !live;
+    sendMsgBtn.disabled = !live;
+  }
+
+  async function postJson(url, body) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+    return resp.json();
+  }
+
+  async function boot() {
+    const resp = await fetch("/api/state");
+    const state = await resp.json();
+    applyState(state);
+    browserLog.innerHTML = "";
+    for (const entry of (state.logs || []).slice().reverse()) addLog(entry);
+    rustLog.innerHTML = "";
+    for (const ev of (state.rustCycles || []).slice().reverse()) addRustLog(ev);
+
+    const es = new EventSource("/events");
+    es.addEventListener("status", (ev) => applyState(JSON.parse(ev.data)));
+    es.addEventListener("log", (ev) => addLog(JSON.parse(ev.data)));
+    es.addEventListener("rust_cycle", (ev) => addRustLog(JSON.parse(ev.data)));
+    es.addEventListener("server_event", (ev) => {
+      const data = JSON.parse(ev.data);
+      cntRecv.textContent = String(data.recvCount ?? 0);
+      const tracker = batchExpected.get(data.batch);
+      if (tracker) tracker.seen.add(data.sequence);
       recomputeGaps();
     });
-
-    connection.on("RustClientLog", (ev) => {
-      addRustLog(ev);
+    es.addEventListener("lifecycle", (ev) => {
+      const data = JSON.parse(ev.data);
+      if (data.status === "Reconnecting") setStatus("Reconnecting...", "warn");
+      if (data.status === "Disconnected") setStatus("Disconnected", "idle");
     });
-
-    connection.onreconnecting((err) => {
-      setStatus("Reconnecting...", "warn");
-      addBrowserLog(`onreconnecting: ${err?.message || "transport interrupted"}`, "warn");
-    });
-
-    connection.onreconnected((newId) => {
-      setStatus(`Connected (/${mode})`, "ok");
-      connIdEl.textContent = newId || connection.connectionId || "—";
-      const same = Boolean(initialConnId && newId === initialConnId);
-      idMatchBadge.textContent = same
-        ? "ID Continuity: IDENTICAL (Stateful)"
-        : "ID Continuity: FRESH ID (Standard)";
-      idMatchBadge.className = same ? "badge badge-ok" : "badge badge-warn";
-      addBrowserLog(
-        `onreconnected -> connectionId=${newId} (${same ? "SAME logical ID preserved!" : "NEW connection ID negotiated"})`,
-        same ? "ok" : "warn"
-      );
-    });
-
-    connection.onclose((err) => {
-      setStatus("Disconnected", "idle");
-      setControls(false);
-      addBrowserLog(`onclose: ${err ? err.message : "clean stop"}`, err ? "danger" : "accent");
-    });
-
-    try {
-      await connection.start();
-      initialConnId = connection.connectionId;
-      connIdEl.textContent = initialConnId || "—";
-      setStatus(`Connected (/${mode})`, "ok");
-      idMatchBadge.textContent = isStateful ? "ID Continuity: Stateful Armed" : "ID Continuity: Standard Mode";
-      idMatchBadge.className = "badge badge-info";
-      setControls(true);
-      addBrowserLog(
-        `Connected to /${mode} (stateful=${isStateful}, connectionId=${initialConnId})`,
-        "ok"
-      );
-
-      const history = await connection.invoke("GetRustHistory");
-      rustLog.innerHTML = "";
-      for (const ev of history.slice().reverse()) {
-        addRustLog(ev);
-      }
-    } catch (err) {
-      setStatus("Error", "danger");
-      addBrowserLog(`Connect failed: ${err}`, "danger");
-      setControls(false);
-    }
   }
 
-  async function disconnect() {
-    if (!connection) return;
-    await connection.stop();
-    connection = null;
-    connIdEl.textContent = "—";
-    setControls(false);
-  }
+  connectBtn.addEventListener("click", async () => {
+    setStatus(`Connecting (/${hubMode.value})...`, "warn");
+    const data = await postJson("/api/connect", { mode: hubMode.value });
+    if (data.ok) applyState(data.state);
+    else setStatus("Error", "danger");
+  });
 
-  connectBtn.addEventListener("click", connect);
-  disconnectBtn.addEventListener("click", disconnect);
+  disconnectBtn.addEventListener("click", async () => {
+    const data = await postJson("/api/disconnect");
+    if (data.state) applyState(data.state);
+  });
+
+  pauseBtn.addEventListener("click", async () => {
+    const data = await postJson("/api/pause");
+    if (data.ok) applyState(data.state);
+  });
+
+  resumeBtn.addEventListener("click", async () => {
+    const data = await postJson("/api/resume");
+    if (data.ok) applyState(data.state);
+  });
 
   burstDropBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    burstCounter += 1;
-    dropCount += 1;
-    cntDrops.textContent = String(dropCount);
-    const batch = `fault-burst-${burstCounter}`;
-    batchExpected.set(batch, { expected: 5, seen: new Set(), startedAt: Date.now() });
-
-    addBrowserLog(`Scheduling 5 events (${batch}, 250ms apart) AND severing TCP socket...`, "danger");
-    await connection.send("ScheduleNotifications", batch, 5, 250);
-    await connection.send("SimulateNetworkDrop");
-    setTimeout(recomputeGaps, 3500);
+    const data = await postJson("/api/burst-drop");
+    if (data.ok && data.batch) {
+      batchExpected.set(data.batch, { expected: data.expected || 5, seen: new Set(), startedAt: Date.now() });
+      setTimeout(recomputeGaps, 3500);
+    }
   });
 
   dropOnlyBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    dropCount += 1;
-    cntDrops.textContent = String(dropCount);
-    addBrowserLog("Triggering SimulateNetworkDrop (server severs TCP socket without Close frame)...", "warn");
-    await connection.send("SimulateNetworkDrop");
+    await postJson("/api/drop");
   });
 
   pingBtn.addEventListener("click", async () => {
-    if (!connection) return;
-    pingSeq += 1;
-    sentCount += 1;
-    cntSent.textContent = String(sentCount);
-    const pong = await connection.invoke("Ping", pingSeq);
-    const info = await connection.invoke("ConnectionInfo");
-    connIdEl.textContent = info;
-    addBrowserLog(`Ping(#${pingSeq}) -> Pong(#${pong}) on connectionId=${info}`, "accent");
+    const data = await postJson("/api/ping");
+    if (data.state) applyState(data.state);
   });
 
   msgForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!connection) return;
     const text = msgInput.value.trim();
     if (!text) return;
-    sentCount += 1;
-    cntSent.textContent = String(sentCount);
-    try {
-      const ev = await connection.invoke("SendMessage", text);
-      addBrowserLog(`Sent message seq=#${ev.sequence}: "${text}"`, "accent");
-    } catch (err) {
-      addBrowserLog(`SendMessage error: ${err}`, "danger");
-    }
+    const data = await postJson("/api/send", { text });
+    if (data.state) applyState(data.state);
   });
 
   clearBrowserLog.addEventListener("click", () => {
     browserLog.innerHTML = "";
   });
 
-  connect();
+  boot();
 })();
