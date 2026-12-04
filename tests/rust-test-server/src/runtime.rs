@@ -629,19 +629,27 @@ impl ConnectionHandler for TokioHubHandler {
                                     }
                                 }
                                 ServerAction::StartServerStream { .. } => {
-                                    let dispatcher = self.dispatcher.clone();
-                                    let conn = hub_conn.clone();
+                                    // Register any upload stream_ids and active server-stream
+                                    // cancellation tracking synchronously before spawning so
+                                    // coalesced PushClientStreamItem / CancelInvocation actions
+                                    // never race ahead of registration.
+                                    let fut = self
+                                        .dispatcher
+                                        .clone()
+                                        .dispatch_action_owned(hub_conn.clone(), action);
                                     tokio::spawn(async move {
-                                        let _ = dispatcher.dispatch_action(conn, action).await;
+                                        let _ = fut.await;
                                     });
                                 }
                                 ServerAction::InvokeHub { ref stream_ids, .. }
                                     if !stream_ids.is_empty() =>
                                 {
-                                    let dispatcher = self.dispatcher.clone();
-                                    let conn = hub_conn.clone();
+                                    let fut = self
+                                        .dispatcher
+                                        .clone()
+                                        .dispatch_action_owned(hub_conn.clone(), action);
                                     tokio::spawn(async move {
-                                        let _ = dispatcher.dispatch_action(conn, action).await;
+                                        let _ = fut.await;
                                     });
                                 }
                                 ServerAction::InvokeHub { .. } => {
