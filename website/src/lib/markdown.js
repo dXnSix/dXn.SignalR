@@ -14,8 +14,8 @@ export const shikiConfig = {
     dark: theme('dark'),
   },
   defaultColor: 'light',
-  langs: ['rust', 'toml', 'json', 'bash', 'csharp', 'typescript', 'javascript', 'html', 'yaml', 'diff', 'text'],
-  langAlias: { rs: 'rust', sh: 'bash', shell: 'bash', cs: 'csharp', ts: 'typescript', js: 'javascript' },
+  langs: ['rust', 'toml', 'json', 'bash', 'csharp', 'typescript', 'javascript', 'html', 'yaml', 'diff', 'text', 'sql', 'powershell', 'http'],
+  langAlias: { rs: 'rust', sh: 'bash', shell: 'bash', cs: 'csharp', ts: 'typescript', js: 'javascript', ps1: 'powershell' },
 };
 
 export const defaultHighlightLang = 'text';

@@ -19,7 +19,7 @@ One API runs on native Tokio targets and in the browser. "Native" means every no
 | Browser, multithreaded WASM (atomics) | Supported | `threaded-wasm` scenario on a cross-origin isolated page |
 | WASI and other `wasm32` targets | Not supported | Compilation fails with an explanatory error |
 
-Every scenario runs with both JSON and MessagePack. Emulators and simulators prove the client's networking, TLS and lifecycle code on those operating systems; they do not exercise a real device's radio, Doze mode or background suspension. See [Testing](./testing.md) and [Limitations](./limitations.md).
+Every scenario runs with both JSON and MessagePack. Emulators and simulators prove the client's networking, TLS and lifecycle code on those operating systems; they do not exercise a real device's radio, Doze mode or background suspension. See [Testing](../project/testing.md) and [Limitations](./limitations.md).
 
 ## Native runtime ownership
 

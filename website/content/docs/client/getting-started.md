@@ -1,21 +1,21 @@
 ---
 title: Get started
-description: Add dxn-signalr as a git dependency, pick Cargo features, and connect a first native and browser client to an ASP.NET Core SignalR hub.
+description: Add dxn-signalr-client as a git dependency, pick Cargo features, and connect a first native and browser client to an ASP.NET Core, Rust, or Cloudflare SignalR hub.
 group: Start
 order: 10
 ---
 
-`dxn-signalr` (imported as `dxn_signalr_client`) is a client for ASP.NET Core SignalR hubs. You reach for it when a Rust program, a mobile app or a WebAssembly page has to call a hub, receive its pushes, or stream data from it.
+`dxn-signalr-client` (imported as `dxn_signalr_client`) is a client for ASP.NET Core SignalR hubs (including hubs built with [`dxn-signalr-server`](../server/getting-started.md) and [`dxn-signalr-cloudflare`](../cloudflare/getting-started.md)). You reach for it when a Rust program, a mobile app or a WebAssembly page has to call a hub, receive its pushes, or stream data from it.
 
 ## Install
 
 The crate is not on crates.io. Releases are git tags (`vX.Y.Z`), so depend on a tag:
 
 ```bash
-cargo add dxn-signalr --git https://github.com/dXnSix/dXn.SignalR --tag v1.1.1
+cargo add dxn-signalr-client --git https://github.com/dXnSix/dXn.SignalR --tag v1.1.1
 ```
 
-The latest tag is on the [Releases page](https://github.com/dXnSix/dXn.SignalR/releases). `Cargo.lock` records the tagged commit; to upgrade, change the tag. See [Releases](./releasing.md) for how versions are cut.
+The latest tag is on the [Releases page](https://github.com/dXnSix/dXn.SignalR/releases). `Cargo.lock` records the tagged commit; to upgrade, change the tag. See [Releases](../project/releasing.md) for how versions are cut.
 
 You will usually add three more crates: `serde` for your message types, `futures` for `StreamExt` on server streams, and, on native targets, `tokio` with a runtime.
 

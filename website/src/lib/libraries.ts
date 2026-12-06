@@ -45,8 +45,8 @@ export const libraries: Library[] = [
     id: 'signalr',
     name: 'dXn.SignalR',
     repoName: 'dXn.SignalR',
-    summary: 'A SignalR client for Rust, native and in the browser',
-    crate: 'dxn-signalr',
+    summary: 'Full-stack SignalR for Rust: client, Tokio server, and Cloudflare Durable Objects',
+    crate: 'dxn-signalr-client',
     branch: 'master',
   }),
   make({

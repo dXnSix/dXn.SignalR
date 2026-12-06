@@ -4,7 +4,50 @@ import DocsLayout from '../../layouts/DocsLayout.astro';
 import { loadDocs, library, docRoute } from '../../lib/docs';
 
 export async function getStaticPaths() {
-  const { pages, sidebar } = await loadDocs();
+  const { pages, sidebar, sections } = await loadDocs();
+
+  if (sections.length > 0) {
+    const matchedIds = new Set<string>();
+    const paths = sections.flatMap((section) =>
+      section.pages.map((entry, index) => {
+        matchedIds.add(entry.id);
+        const prev = section.pages[index - 1];
+        const next = section.pages[index + 1];
+        return {
+          params: { slug: entry.id.replace(/^docs\//, '') },
+          props: {
+            entry,
+            sidebar: section.sidebar,
+            scope: section.id,
+            sectionLabel: section.label,
+            prev: prev && { text: prev.data.title, link: docRoute(prev) },
+            next: next && { text: next.data.title, link: docRoute(next) },
+          },
+        };
+      }),
+    );
+
+    const unmatched = pages.filter((p) => !matchedIds.has(p.id));
+    for (let index = 0; index < unmatched.length; index++) {
+      const entry = unmatched[index];
+      const prev = unmatched[index - 1];
+      const next = unmatched[index + 1];
+      paths.push({
+        params: { slug: entry.id.replace(/^docs\//, '') },
+        props: {
+          entry,
+          sidebar,
+          scope: 'docs',
+          sectionLabel: undefined,
+          prev: prev && { text: prev.data.title, link: docRoute(prev) },
+          next: next && { text: next.data.title, link: docRoute(next) },
+        },
+      });
+    }
+
+    return paths;
+  }
+
   return pages.map((entry, index) => {
     const prev = pages[index - 1];
     const next = pages[index + 1];
@@ -13,6 +56,8 @@ export async function getStaticPaths() {
       props: {
         entry,
         sidebar,
+        scope: 'docs',
+        sectionLabel: undefined,
         prev: prev && { text: prev.data.title, link: docRoute(prev) },
         next: next && { text: next.data.title, link: docRoute(next) },
       },
@@ -20,8 +65,9 @@ export async function getStaticPaths() {
   });
 }
 
-const { entry, sidebar, prev, next } = Astro.props;
+const { entry, sidebar, scope, sectionLabel, prev, next } = Astro.props;
 const { Content, headings } = await render(entry);
+const kickerParts = [sectionLabel ?? library.name, entry.data.group].filter(Boolean);
 ---
 
 <DocsLayout
@@ -29,7 +75,8 @@ const { Content, headings } = await render(entry);
   description={entry.data.description}
   sidebar={sidebar}
   headings={headings}
-  kicker={entry.data.group ? `${library.name} · ${entry.data.group}` : library.name}
+  scope={scope}
+  kicker={kickerParts.join(' · ')}
   prev={prev}
   next={next}
 >

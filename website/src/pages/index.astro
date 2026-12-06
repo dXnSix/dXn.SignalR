@@ -7,7 +7,7 @@ import SiteFooter from '../components/SiteFooter.astro';
 import { loadDocs, library, docRoute } from '../lib/docs';
 import { shikiConfig } from '../lib/markdown.js';
 
-const { landing, pages } = await loadDocs();
+const { landing, pages, sections } = await loadDocs();
 const { Content } = await render(landing);
 const d = landing.data;
 
@@ -20,7 +20,7 @@ const here = (rel: string | undefined) => {
   return `${base.replace(/\/$/, '')}/${route}`.replace(/\/$/, '') || '/';
 };
 const first = pages[0];
-const start = first ? docRoute(first) : base;
+const start = sections[0]?.firstLink ?? (first ? docRoute(first) : base);
 ---
 
 <BaseLayout title={library.name} description={d.description}>

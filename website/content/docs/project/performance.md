@@ -2,7 +2,7 @@
 title: Performance
 description: Measured throughput and latency of dxn-signalr against the official .NET client, how the comparison is run, and how to read it.
 group: Project
-order: 220
+order: 20
 ---
 
 The repository measures the client against the official .NET client (`Microsoft.AspNetCore.SignalR.Client` 10) in the same run. Both clients use release builds and identical warm-ups, and each figure is the median of three alternating rounds. The harness checks two budgets on those figures: latency at most 1.10 times the .NET client's, and throughput at least 0.95 times.

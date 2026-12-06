@@ -23,6 +23,15 @@ const pages = defineCollection({
     headline: z.string().optional(),
     lede: z.string().optional(),
     install: z.string().optional(),
+    sections: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          label: z.string().min(1),
+          prefix: z.string().min(1),
+        }),
+      )
+      .optional(),
     facts: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
     heroTitle: z.string().optional(),
     heroLang: z.string().optional(),

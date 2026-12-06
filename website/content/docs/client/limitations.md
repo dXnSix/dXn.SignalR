@@ -30,7 +30,7 @@ What the client does not do, where it behaves differently from what you might ex
 
 ## Not covered by tests
 
-The end-to-end suite runs its catalog on Windows, Linux and macOS, in Chromium, Firefox and WebKit, on an Android x86_64 emulator, inside an Android test app and on the iOS simulator. Some scenarios are excluded from some targets, each with its reason (see [Testing](./testing.md)): `http3` runs only where Kestrel serves HTTP/3, so not on macOS, iOS or in browsers; `windows-auth` runs on Windows hosts only; the soak and stress scenarios run on native, Chromium and Android.
+The end-to-end suite runs its catalog on Windows, Linux and macOS, in Chromium, Firefox and WebKit, on an Android x86_64 emulator, inside an Android test app and on the iOS simulator. Some scenarios are excluded from some targets, each with its reason (see [Testing](../project/testing.md)): `http3` runs only where Kestrel serves HTTP/3, so not on macOS, iOS or in browsers; `windows-auth` runs on Windows hosts only; the soak and stress scenarios run on native, Chromium and Android.
 
 These parts are not exercised:
 
@@ -38,11 +38,11 @@ These parts are not exercised:
 - **Kerberos.** The `windows-auth` scenario authenticates the current account with NTLM through SSPI. Kerberos needs a domain, which the test host does not have.
 - **NTLMv2 outside Windows.** Unit tests prove it with the MS-NLMP test vectors and scripted exchanges, but no end-to-end cell authenticates with it.
 - **HTTP/3 on Apple targets.** The QUIC client is compile-checked for macOS and iOS only, because Kestrel cannot serve HTTP/3 there.
-- **Performance on one host.** The measured comparison with the .NET client comes from one machine, an Apple M5 running macOS; the earlier Windows run predates the client's latest performance work. See [Performance](./performance.md).
+- **Performance on one host.** The measured comparison with the .NET client comes from one machine, an Apple M5 running macOS; the earlier Windows run predates the client's latest performance work. See [Performance](../project/performance.md).
 - **OS proxy settings on Windows and macOS hosts.** Only the `e2e / os-proxy` CI jobs change them, on ephemeral runners.
 - **iOS background timing.** Spawned simulator processes are not foreground apps.
 - **Two unexplained flakes.** A WebKit Long Polling cell on Linux CI occasionally hung while connecting in dispatched runs in October 2026, and one `callbacks` cell on Windows CI once missed a server-to-client call. No cause is confirmed for either; the library's [testing notes](https://github.com/dXnSix/dXn.SignalR/blob/master/docs/client/12-limitations.md#not-covered-by-tests) list the details.
 
 ## Next
 
-[Troubleshooting](./troubleshooting.md) covers fixing problems you can fix. [Testing](./testing.md) explains how the suite is built.
+[Troubleshooting](./troubleshooting.md) covers fixing problems you can fix. [Testing](../project/testing.md) explains how the suite is built.

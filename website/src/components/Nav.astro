@@ -3,7 +3,7 @@ import DocSearch from './DocSearch.astro';
 import ThemeToggle from './ThemeToggle.astro';
 import Logo from './Logo.astro';
 import { libraries } from '../lib/libraries';
-import { library } from '../lib/docs';
+import { library, loadDocs, docRoute } from '../lib/docs';
 
 export interface Props {
   currentPath?: string;
@@ -14,10 +14,29 @@ const base = `${import.meta.env.BASE_URL.replace(/\/+$/, '')}/`;
 const url = (path: string) => `${base}${path}`.replace(/\/+/g, '/');
 const path = currentPath.replace(/\/+$/, '') || '/';
 
-const navLinks = [
-  { text: 'Overview', href: base, active: path === base.replace(/\/+$/, '') || path === '/' },
-  { text: 'Docs', href: url('docs/getting-started'), active: path.startsWith(url('docs')) },
-];
+const { pages, sections } = await loadDocs();
+
+const navLinks =
+  sections.length > 0
+    ? [
+        { text: 'Overview', href: base, active: path === base.replace(/\/+$/, '') || path === '/' },
+        ...sections.map((section) => {
+          const sectionRoot = url(section.prefix.replace(/\/+$/, ''));
+          return {
+            text: section.label,
+            href: section.firstLink,
+            active: path === sectionRoot || path.startsWith(`${sectionRoot}/`),
+          };
+        }),
+      ]
+    : [
+        { text: 'Overview', href: base, active: path === base.replace(/\/+$/, '') || path === '/' },
+        {
+          text: 'Docs',
+          href: pages[0] ? docRoute(pages[0]) : url('docs/getting-started'),
+          active: path.startsWith(url('docs')),
+        },
+      ];
 
 const resourceLinks = [
   ...(library.apiDocs ? [{ text: 'API reference (docs.rs)', href: library.apiDocs }] : []),
