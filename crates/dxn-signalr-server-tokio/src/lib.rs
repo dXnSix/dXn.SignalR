@@ -350,6 +350,7 @@ mod runtime_integration_tests {
         let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
     }
 
+    #[cfg(feature = "axum")]
     #[tokio::test]
     async fn live_axum_router_sse_long_polling_and_refresh() {
         let clock = Arc::new(ManualClock::new(100_000));

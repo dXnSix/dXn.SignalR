@@ -941,6 +941,9 @@ impl<H: Hub> SignalRHubDoCore<H> {
                 HubProtocolKind::Json => Arc::new(JsonHubProtocol::new()),
                 #[cfg(feature = "messagepack")]
                 HubProtocolKind::MessagePack => Arc::new(MessagePackHubProtocol::new()),
+                #[cfg(not(feature = "messagepack"))]
+                #[allow(unreachable_patterns)]
+                _ => Arc::new(JsonHubProtocol::new()),
             };
             conn.set_protocol(protocol);
         }
@@ -1063,6 +1066,11 @@ fn encode_payload_for_sql(payload: &OwnedPayload) -> Result<Vec<u8>, CloudflareE
         }
         #[cfg(feature = "messagepack")]
         OwnedPayload::MessagePack(bytes) => Ok(bytes.clone()),
+        #[cfg(not(feature = "messagepack"))]
+        #[allow(unreachable_patterns)]
+        _ => Err(CloudflareError::Serialization(
+            "MessagePack feature is not enabled in dxn-signalr-cloudflare".to_string(),
+        )),
     }
 }
 

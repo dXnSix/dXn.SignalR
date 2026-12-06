@@ -205,6 +205,9 @@ fn serialized_to_raw_frame(frame: SerializedFrame) -> RawFrame {
         },
         #[cfg(feature = "messagepack")]
         SerializedFrame::Binary(bytes) => RawFrame::Binary(bytes.to_vec()),
+        #[cfg(not(feature = "messagepack"))]
+        #[allow(unreachable_patterns)]
+        other => RawFrame::Binary(other.bytes().to_vec()),
     }
 }
 
@@ -588,7 +591,16 @@ impl ConnectionMachine {
                             return Ok(actions);
                         }
                     }
-                    let Some(kind) = HubProtocolKind::from_protocol_name(&req.protocol) else {
+                    let Some(kind) =
+                        HubProtocolKind::from_protocol_name(&req.protocol).filter(|k| match k {
+                            HubProtocolKind::Json => true,
+                            #[cfg(feature = "messagepack")]
+                            HubProtocolKind::MessagePack => true,
+                            #[cfg(not(feature = "messagepack"))]
+                            #[allow(unreachable_patterns)]
+                            _ => false,
+                        })
+                    else {
                         let err_msg = format!("The protocol '{}' is not supported.", req.protocol);
                         actions.push(ServerAction::SendFrame(handshake_response_raw_frame(Some(
                             &err_msg,
@@ -638,6 +650,15 @@ impl ConnectionMachine {
                 HubProtocolKind::Json => self.drain_json_records(&mut actions),
                 #[cfg(feature = "messagepack")]
                 HubProtocolKind::MessagePack => self.drain_messagepack_records(&mut actions),
+                #[cfg(not(feature = "messagepack"))]
+                #[allow(unreachable_patterns)]
+                other => {
+                    self.close_with_protocol_error(
+                        other,
+                        format!("The protocol '{}' is not supported.", other.protocol_name()),
+                        &mut actions,
+                    );
+                }
             }
         }
 

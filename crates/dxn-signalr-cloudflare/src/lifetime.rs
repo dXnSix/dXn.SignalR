@@ -184,6 +184,9 @@ impl DoLocalLifetimeManager {
             HubProtocolKind::Json => &self.json_protocol,
             #[cfg(feature = "messagepack")]
             HubProtocolKind::MessagePack => &self.msgpack_protocol,
+            #[cfg(not(feature = "messagepack"))]
+            #[allow(unreachable_patterns)]
+            _ => &self.json_protocol,
         }
     }
 
@@ -210,6 +213,9 @@ impl DoLocalLifetimeManager {
             }
             #[cfg(feature = "messagepack")]
             HubProtocolKind::MessagePack => ws.send_bytes(&bytes),
+            #[cfg(not(feature = "messagepack"))]
+            #[allow(unreachable_patterns)]
+            _ => ws.send_bytes(&bytes),
         }
     }
 

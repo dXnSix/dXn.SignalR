@@ -63,6 +63,12 @@ impl WireCompletionOutcome {
                 OwnedPayload::MessagePack(bytes) => WireCompletionOutcome::MessagePackResult {
                     raw_b64: URL_SAFE_NO_PAD.encode(bytes),
                 },
+                #[cfg(not(feature = "messagepack"))]
+                #[allow(unreachable_patterns)]
+                _ => WireCompletionOutcome::Error {
+                    message: "MessagePack feature is not enabled in dxn-signalr-cloudflare"
+                        .to_string(),
+                },
             },
             OwnedCompletionOutcome::Void => WireCompletionOutcome::Void,
             OwnedCompletionOutcome::Error(message) => WireCompletionOutcome::Error {
