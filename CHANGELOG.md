@@ -5,6 +5,30 @@ All notable changes to `dxn-signalr` are documented in this file. The format fol
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from
 Conventional Commits by release-plz.
 
+## [1.2.0] - 2026-12-06
+
+### Features
+- *(workspace)* convert to multi-crate workspace and extract `dxn-signalr-protocol` (runtime-free bidirectional JSON & MessagePack codecs, framing, handshake, negotiate v0/v1, stateful reconnect replay, and liveness)
+  - Migration: depend on `dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0" }` instead of `dxn-signalr` and replace `dxn_signalr::` paths with `dxn_signalr_client::`.
+- *(server)* implement runtime-agnostic ASP.NET Core SignalR server core (`dxn-signalr-server`, Sans-I/O `ConnectionMachine`, hubs, filters, streaming, client results, authorization, stateful reconnect, and 797-test upstream parity suite) and procedural macros (`dxn-signalr-macros`: `#[hub]`, `#[hub_method]`, `#[authorize]`, `#[allow_anonymous]`, `#[hub_client]`)
+- *(server-tokio)* implement native Tokio/Hyper/Axum HTTP Connections host (`dxn-signalr-server-tokio`: WebSockets HTTP/1.1 + HTTP/2 RFC 8441, Server-Sent Events, Long Polling, `/negotiate`, `/refresh`, `SignalRRouterExt`, `SignalRHyperService`, and optional `rustls` TLS)
+- *(cloudflare)* implement Cloudflare Workers and SQLite Durable Objects SignalR adapter (`dxn-signalr-cloudflare`: WebSocket Hibernation API, zero-wake JSON ping auto-response, MessagePack ping fast path, 16 KiB attachment SQLite spill, multiplexed alarms, `ShardRouter`, `CloudflareHubContext`, and `SignalRCoordinatorDO` multi-shard fan-out)
+- *(examples)* add 22 Aspire-orchestrated full-stack interactive examples across Client (6), Tokio Server (6), Cloudflare Durable Objects (6), and `@cloudflare/actors` (4)
+- *(e2e)* add standalone Rust test server (`tests/rust-test-server`), Cloudflare fixture (`tests/cloudflare-fixture`), multi-server Aspire orchestration (`DXN_SIGNALR_E2E_SERVERS`), and bidirectional `.NET`/`@microsoft/signalr` interop suites
+
+### Fixes
+- *(server)* register upload streams synchronously before returning dispatch future (`dispatch_action_owned`)
+- *(server)* handle feature-unified MessagePack and Axum gates under `--no-default-features`
+- *(server-tokio)* preserve connection on superseded Long Polling polls, fix Stateful Reconnect pipe swap ordering, and record WebSocket close code 1011 on `on_connected` error
+- *(cloudflare)* align fixture wrangler config, `/health`, and E2E interop contracts
+
+### Documentation
+- restructure `docs/` and the GitHub Pages site (`website/`) into Client, Server, Cloudflare, Examples, and Project sections
+- document all 22 runnable Aspire examples and Windows symlink prerequisite for agent skills
+
+### Maintenance
+- *(aspire)* upgrade to Aspire 17.0.1 and .NET SDK 10.0.402
+
 ## [1.1.1] - 2026-11-04
 
 ### Build and CI
