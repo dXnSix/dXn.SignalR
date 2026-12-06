@@ -10,7 +10,7 @@ lede: >-
   all over one JSON and MessagePack wire protocol verified bidirectionally against ASP.NET Core.
 install: |
   # Client (native Tokio or browser WASM)
-  cargo add dxn-signalr-client --git https://github.com/dXnSix/dXn.SignalR --tag v1.1.1
+  cargo add dxn-signalr-client --git https://github.com/dXnSix/dXn.SignalR --tag v1.2.0
 
   # Server (Tokio / Axum / Hyper) or Cloudflare Durable Objects
   # dxn-signalr-server + dxn-signalr-server-tokio | dxn-signalr-cloudflare

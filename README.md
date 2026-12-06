@@ -64,17 +64,17 @@ release tag, the latest one on the [Releases page](https://github.com/dXnSix/dXn
 
 ```toml
 [dependencies]
-dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack"] }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["messagepack"] }
 ```
 
 For a Rust SignalR server or Cloudflare Durable Objects worker, pin the same lockstep release tag:
 
 ```toml
 [dependencies]
-dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["macros", "messagepack"] }
-dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["axum", "messagepack"] }
+dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["macros", "messagepack"] }
+dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["axum", "messagepack"] }
 # Or for Cloudflare Workers & Durable Objects (cdylib):
-# dxn-signalr-cloudflare = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack"] }
+# dxn-signalr-cloudflare = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["messagepack"] }
 ```
 
 `Cargo.lock` records the tagged commit; to upgrade, change the tag. [Releasing](docs/releasing.md)

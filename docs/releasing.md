@@ -19,7 +19,7 @@ under `version_group = "dxn-signalr"` and share one `vX.Y.Z` tag, one GitHub Rel
 
 ```toml
 [dependencies]
-dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0" }
 ```
 
 `Cargo.lock` records the tagged commit. To upgrade, change the tag to a newer one from the

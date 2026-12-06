@@ -7,7 +7,7 @@ Full chapters: [Getting started](../../../../docs/client/01-getting-started.md),
 
 ```toml
 [dependencies]
-dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack"] }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["messagepack"] }
 # pin the latest release tag; releases are git tags only, never a registry
 futures = "0.3"                                         # StreamExt for server streams
 serde = { version = "1", features = ["derive"] }

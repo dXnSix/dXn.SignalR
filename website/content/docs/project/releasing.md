@@ -11,11 +11,11 @@ All six workspace crates (`dxn-signalr-protocol`, `dxn-signalr-client`, `dxn-sig
 
 ```toml
 [dependencies]
-dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0" }
 # Server / Cloudflare crates share the exact same release tag:
-# dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
-# dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
-# dxn-signalr-cloudflare = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
+# dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0" }
+# dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0" }
+# dxn-signalr-cloudflare = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0" }
 ```
 
 `Cargo.lock` records the tagged commit. To upgrade, change the tag to a newer one from the [Releases page](https://github.com/dXnSix/dXn.SignalR/releases); Cargo resolves it on the next build. There is no local-override mechanism for editing the library and a consumer at once: a change that spans both is released in the library first, then the consumer bumps its tag. Tags are immutable (a ruleset blocks updating and deleting `v*` tags), so a bad release is fixed by a new patch release.

@@ -20,7 +20,7 @@ The workspace contains six lockstep crates (`dxn-signalr-protocol`, `dxn-signalr
 `dxn-signalr-macros`, `dxn-signalr-server`, `dxn-signalr-server-tokio`, and
 `dxn-signalr-cloudflare`) released under one git tag `vX.Y.Z` (not on crates.io or any registry),
 so consumers pin a release tag
-(`dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }`; see
+(`dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0" }`; see
 [releasing](../../../docs/releasing.md)). One client API covers native Tokio targets and browser
 `wasm32-unknown-unknown`; WASI and other `wasm32` targets do not compile. The transports are
 WebSockets, Server-Sent Events and Long Polling (Cloudflare Durable Objects advertises WebSockets

@@ -16,8 +16,8 @@ Pin all crates to the same lockstep release tag from the [Releases page](https:/
 crate-type = ["cdylib"]
 
 [dependencies]
-dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["macros", "messagepack"] }
-dxn-signalr-cloudflare = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["messagepack"] }
+dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["macros", "messagepack"] }
+dxn-signalr-cloudflare = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["messagepack"] }
 worker = "0.9"
 ```
 

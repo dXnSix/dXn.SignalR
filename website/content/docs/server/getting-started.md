@@ -13,8 +13,8 @@ All six workspace crates release in lockstep under git tags `vX.Y.Z` (never on c
 
 ```toml
 [dependencies]
-dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["macros", "messagepack"] }
-dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["axum", "messagepack", "tls"] }
+dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["macros", "messagepack"] }
+dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["axum", "messagepack", "tls"] }
 ```
 
 ### Cargo features

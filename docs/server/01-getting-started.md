@@ -11,8 +11,8 @@ release tag from the [Releases page](https://github.com/dXnSix/dXn.SignalR/relea
 
 ```toml
 [dependencies]
-dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["macros", "messagepack"] }
-dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1", features = ["axum", "messagepack", "tls"] }
+dxn-signalr-server = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["macros", "messagepack"] }
+dxn-signalr-server-tokio = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0", features = ["axum", "messagepack", "tls"] }
 ```
 
 ### Cargo features

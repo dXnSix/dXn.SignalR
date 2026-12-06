@@ -16,7 +16,7 @@ A browser crate is a `cdylib` that depends on `dxn-signalr` and wasm-bindgen.
 crate-type = ["cdylib"]
 
 [dependencies]
-dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.1.1" }
+dxn-signalr-client = { git = "https://github.com/dXnSix/dXn.SignalR", tag = "v1.2.0" }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 console_error_panic_hook = "0.1"
